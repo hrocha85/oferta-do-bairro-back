@@ -1,0 +1,13 @@
+{
+  "comentarios": [
+    { "id": "c1", "ofertaId": "cafe-bv", "autor": "Seu Antônio", "texto": "Tem bastante na prateleira do fundo.", "quando": "há 1 h", "foto": "communityCoffee" },
+    { "id": "c2", "ofertaId": "cafe-bv", "autor": "Dona Neusa", "texto": "Peguei hoje cedo, preço certinho no caixa.", "quando": "há 3 h", "foto": "communityCoffee" },
+    { "id": "c3", "ofertaId": "feijao-bv", "autor": "Vizinho", "texto": "Etiqueta na gôndola do corredor 2.", "quando": "ontem", "foto": "communityBeans" }
+  ],
+  "avaliacoes": [
+    { "id": "a1", "mercadoId": "boa-vizinhanca", "autor": "Dona Lúcia", "nota": 5, "texto": "Atendimento atencioso e as ofertas do Instagram batem com a loja.", "quando": "há 2 dias" },
+    { "id": "a2", "mercadoId": "boa-vizinhanca", "autor": "Seu Antônio", "nota": 4, "texto": "Bom preço no café. Fila no fim da tarde.", "quando": "há 5 dias" },
+    { "id": "a3", "mercadoId": "pe-de-fruta", "autor": "Marta", "nota": 5, "texto": "Frutas sempre fresquinhas.", "quando": "há 1 semana" },
+    { "id": "a4", "mercadoId": "dona-cida", "autor": "Seu Zé", "nota": 4, "texto": "Lugar pequeno, mas tem de tudo.", "quando": "há 3 dias" }
+  ]
+}

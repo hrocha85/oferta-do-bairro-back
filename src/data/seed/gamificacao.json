@@ -1,0 +1,17 @@
+{
+  "niveis": [
+    { "id": "n1", "nome": "Caçador(a) de Ofertas Iniciante", "feminino": "Caçadora de Ofertas Iniciante", "masculino": "Caçador de Ofertas Iniciante", "min": 0, "max": 99 },
+    { "id": "n2", "nome": "Consumidor(a) Fiel", "feminino": "Consumidora Fiel", "masculino": "Consumidor Fiel", "min": 100, "max": 499 },
+    { "id": "n3", "nome": "Fiscal de Preço", "feminino": "Fiscal de Preço", "masculino": "Fiscal de Preço", "min": 500, "max": 1499 },
+    { "id": "n4", "nome": "Guru da Economia", "feminino": "Guru da Economia", "masculino": "Guru da Economia", "min": 1500, "max": 3999 },
+    { "id": "n5", "nome": "Rei/Rainha das Ofertas", "feminino": "Rainha das Ofertas", "masculino": "Rei das Ofertas", "min": 4000, "max": null }
+  ],
+  "conquistas": [
+    { "id": "b_star", "nome": "Super Avaliador", "regra": "50 joinhas confirmados por outros moradores" },
+    { "id": "b_eye", "nome": "Olho de Águia", "regra": "20 fotos de etiqueta ou gôndola bem avaliadas" },
+    { "id": "b_sun", "nome": "Pioneiro da Manhã", "regra": "Ser o primeiro a validar 10 ofertas no início do dia" },
+    { "id": "b_radar", "nome": "Radar do Bairro", "regra": "15 ofertas inéditas com pelo menos 5 joinhas cada" },
+    { "id": "b_box", "nome": "Fiscal de Estoque", "regra": "Reportar certo 20 ofertas esgotadas ou encerradas" }
+  ],
+  "pontos": { "joinha": 2, "reporte": 3, "comentario": 5, "foto": 15, "ofertaInedita": 25 }
+}

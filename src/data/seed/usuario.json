@@ -1,0 +1,14 @@
+{
+  "usuario": { "nome": "Dona Lúcia", "genero": "f", "pontosIniciais": 1120, "conquistas": ["b_star", "b_eye"] },
+  "atividades": [
+    { "id": "h2", "tipo": "joinha", "titulo": "Joinha no arroz 5 kg", "detalhe": "Boa Vizinhança", "pontos": 2, "quando": "hoje" },
+    { "id": "h1", "tipo": "foto", "titulo": "Foto da etiqueta do café", "detalhe": "Boa Vizinhança", "pontos": 15, "quando": "ontem" }
+  ],
+  "lista": [
+    { "id": "l1", "texto": "Arroz 5 kg", "feito": false },
+    { "id": "l2", "texto": "Feijão 1 kg", "feito": false },
+    { "id": "l3", "texto": "Café 500 g", "feito": true },
+    { "id": "l4", "texto": "Banana (kg)", "feito": false },
+    { "id": "l5", "texto": "Tomate (kg)", "feito": false }
+  ]
+}
