@@ -6,8 +6,36 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:3333", "type": "string" },
-    { "key": "cepSantos", "value": "11060-470", "type": "string" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3333",
+      "type": "string"
+    },
+    {
+      "key": "cepSantos",
+      "value": "11060-470",
+      "type": "string"
+    },
+    {
+      "key": "apiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "mercadoId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ofertaId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "validadeFutura",
+      "value": "",
+      "type": "string"
+    }
   ],
   "event": [
     {
@@ -491,12 +519,19 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"itens\": [\"arroz\", \"banana\"]\n}",
-              "options": { "raw": { "language": "json" } }
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{baseUrl}}/api/lista/melhores-ofertas"
           },
@@ -517,12 +552,19 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"itens\": [\"xyzabc\"]\n}",
-              "options": { "raw": { "language": "json" } }
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{baseUrl}}/api/lista/melhores-ofertas"
           },
@@ -543,12 +585,19 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"itens\": []\n}",
-              "options": { "raw": { "language": "json" } }
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{baseUrl}}/api/lista/melhores-ofertas"
           },
@@ -572,7 +621,11 @@
       "item": [
         {
           "name": "CEP de Santos: endereco e coordenada",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cep/{{cepSantos}}" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/cep/{{cepSantos}}"
+          },
           "event": [
             {
               "listen": "test",
@@ -587,7 +640,11 @@
         },
         {
           "name": "Mercados proximos (raio 2 km)",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=2000" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=2000"
+          },
           "event": [
             {
               "listen": "test",
@@ -603,7 +660,11 @@
         },
         {
           "name": "Mercados de demonstracao com ofertas",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=3000&incluirFicticios=true&comOfertas=true" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=3000&incluirFicticios=true&comOfertas=true"
+          },
           "event": [
             {
               "listen": "test",
@@ -618,7 +679,11 @@
         },
         {
           "name": "Filtro por categoria: limpeza",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=3000&incluirFicticios=true&categoria=limpeza" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=3000&incluirFicticios=true&categoria=limpeza"
+          },
           "event": [
             {
               "listen": "test",
@@ -633,7 +698,11 @@
         },
         {
           "name": "Busca por nome de mercado: q=carrefour",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=10000&q=carrefour" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=10000&q=carrefour"
+          },
           "event": [
             {
               "listen": "test",
@@ -648,7 +717,11 @@
         },
         {
           "name": "Somente abertos agora",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=5000&abertoAgora=true" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=5000&abertoAgora=true"
+          },
           "event": [
             {
               "listen": "test",
@@ -663,7 +736,11 @@
         },
         {
           "name": "Limite de resultados (limit=3)",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=5000&limit=3" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=5000&limit=3"
+          },
           "event": [
             {
               "listen": "test",
@@ -678,7 +755,11 @@
         },
         {
           "name": "Erro: CEP malformado",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep=123" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep=123"
+          },
           "event": [
             {
               "listen": "test",
@@ -693,7 +774,11 @@
         },
         {
           "name": "Erro: CEP fora de Santos",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep=01310-100" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep=01310-100"
+          },
           "event": [
             {
               "listen": "test",
@@ -708,7 +793,11 @@
         },
         {
           "name": "Erro: CEP inexistente",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cep/11099-999" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/cep/11099-999"
+          },
           "event": [
             {
               "listen": "test",
@@ -723,7 +812,11 @@
         },
         {
           "name": "Erro: sem o parametro cep",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos"
+          },
           "event": [
             {
               "listen": "test",
@@ -738,7 +831,11 @@
         },
         {
           "name": "Erro: raio fora do limite (50 m)",
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=50" },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=50"
+          },
           "event": [
             {
               "listen": "test",
@@ -746,6 +843,383 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('400 no campo raioM', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().detalhes[0].campo).to.eql('raioM'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Cadastro (escrita, exige apiKey)",
+      "description": "Cria/edita dados. Defina a variável `apiKey` (a mesma API_KEY do servidor). Rode a pasta inteira, em ordem: os ids ficam em variáveis da collection.",
+      "item": [
+        {
+          "name": "Sem chave: 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"X\"\n}"
+            },
+            "url": "{{baseUrl}}/api/mercados"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 sem x-api-key', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().codigo).to.eql('NAO_AUTORIZADO'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criar mercado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Mercado Postman Teste\",\n  \"endereco\": \"Rua Tolentino Filgueiras, 100 - Gonzaga - Santos - SP\",\n  \"bairro\": \"Gonzaga\",\n  \"cep\": \"11060-470\",\n  \"lat\": -23.965,\n  \"lng\": -46.33,\n  \"horario\": \"08:00-20:00\",\n  \"contato\": {\n    \"whatsapp\": \"13999990000\"\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/mercados"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201, origem cadastro e verificado', () => { pm.response.to.have.status(201); const j = pm.response.json(); pm.expect(j.origem).to.eql('cadastro'); pm.expect(j.verificado).to.eql(true); pm.collectionVariables.set('mercadoId', j.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criar mercado fora de Santos: 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Mercado em SP capital\",\n  \"endereco\": \"Av. Paulista, 1000\",\n  \"lat\": -23.56,\n  \"lng\": -46.65\n}"
+            },
+            "url": "{{baseUrl}}/api/mercados"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 com detalhes', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().detalhes[0].campo).to.eql('lat'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar mercado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"horario\": \"07:00-22:00\",\n  \"tipo\": \"supermarket\"\n}"
+            },
+            "url": "{{baseUrl}}/api/mercados/{{mercadoId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 e horario alterado', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.horario).to.eql('07:00-22:00'); pm.expect(j.nome).to.eql('Mercado Postman Teste'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar mercado de demonstracao: 409",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Outro nome\"\n}"
+            },
+            "url": "{{baseUrl}}/api/mercados/boa-vizinhanca"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 mercado de demonstracao', () => { pm.response.to.have.status(409); pm.expect(pm.response.json().codigo).to.eql('MERCADO_DE_DEMONSTRACAO'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criar oferta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mercadoId\": \"{{mercadoId}}\",\n  \"nome\": \"Leite integral 1 L\",\n  \"preco\": 4.99,\n  \"mediaBairro\": 5.8,\n  \"categoria\": \"mercearia\",\n  \"validade\": \"{{validadeFutura}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/ofertas"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('validadeFutura', new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 com economia e validade', () => { pm.response.to.have.status(201); const j = pm.response.json(); pm.expect(j.oferta.preco).to.eql(4.99); pm.expect(j.oferta.validadeAte).to.eql(pm.collectionVariables.get('validadeFutura')); pm.expect(j.economia.percentual).to.be.above(0); pm.expect(['historico', 'informada']).to.include(j.mediaBairroOrigem); pm.collectionVariables.set('ofertaId', j.oferta.id); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criar oferta com preco invalido: 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mercadoId\": \"{{mercadoId}}\",\n  \"nome\": \"Arroz 5 kg\",\n  \"preco\": -1,\n  \"categoria\": \"mercearia\"\n}"
+            },
+            "url": "{{baseUrl}}/api/ofertas"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 preco negativo', () => { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mercado cadastrado + ofertas (publico)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/{{mercadoId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com a oferta criada', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.mercado.id).to.eql(pm.collectionVariables.get('mercadoId')); pm.expect(j.ofertas.map(o => o.id)).to.include(pm.collectionVariables.get('ofertaId')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Busca por CEP encontra o mercado cadastrado (publico)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=1000&q=postman"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com o mercado e a oferta', () => { pm.response.to.have.status(200); const i = pm.response.json().itens.find(x => x.mercado.id === pm.collectionVariables.get('mercadoId')); pm.expect(i).to.exist; pm.expect(i.totalOfertas).to.be.at.least(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar preco da oferta",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preco\": 4.5,\n  \"destaque\": true\n}"
+            },
+            "url": "{{baseUrl}}/api/ofertas/{{ofertaId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, novo preco e destaque', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.oferta.preco).to.eql(4.5); pm.expect(j.oferta.destaque).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirmar oferta (+1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/ofertas/{{ofertaId}}/confirmar"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 e confirmacoes somou', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().oferta.confirmacoes).to.be.at.least(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remover oferta",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/ofertas/{{ofertaId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204', () => { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remover de novo: 404",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{apiKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/ofertas/{{ofertaId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => { pm.response.to.have.status(404); pm.expect(pm.response.json().codigo).to.eql('OFERTA_NAO_ENCONTRADA'); });"
                 ]
               }
             }
