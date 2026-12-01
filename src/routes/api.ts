@@ -2,7 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { CatalogoRepository } from '../data/repository.js';
 import { buscarMercados, buscarOfertas, melhorOferta, paraView } from '../domain/busca.js';
+import { buscarProximos } from '../domain/proximidade.js';
 import { CATEGORIAS } from '../domain/types.js';
+import type { ResolvedorCep } from '../services/cep.js';
 
 const bool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
 const num = z.coerce.number().finite();
@@ -41,8 +43,48 @@ const listaBody = z.object({ itens: z.array(z.string().trim().min(1).max(100)).m
 /** Remove chaves `undefined` (exigência do exactOptionalPropertyTypes-style de filtros). */
 const limpar = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
-export async function registrarRotas(app: FastifyInstance, repo: CatalogoRepository) {
+const proximosQuery = z.object({
+  cep: z.string().trim().min(1, 'informe o CEP'),
+  raioM: z.coerce.number().int().min(100).max(10_000).default(2000),
+  comOfertas: bool.optional(),
+  categoria: categoria.optional(),
+  q: z.string().trim().max(100).optional(),
+  abertoAgora: bool.optional(),
+  apenasVigentes: bool.optional(),
+  incluirFicticios: bool.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export interface DependenciasApi {
+  resolvedorCep: ResolvedorCep;
+  /** relógio injetável (testes) */
+  agora?: () => Date;
+}
+
+export async function registrarRotas(app: FastifyInstance, repo: CatalogoRepository, { resolvedorCep, agora = () => new Date() }: DependenciasApi) {
   app.get('/health', async () => ({ status: 'ok' }));
+
+  /** CEP → endereço + coordenada (só Santos/SP). Útil para o front mostrar "Gonzaga, Santos" e a precisão. */
+  app.get<{ Params: { cep: string } }>('/api/cep/:cep', async (req) => resolvedorCep.resolver(req.params.cep));
+
+  /**
+   * Mercados perto de um CEP de Santos, com cadastro e ofertas. A distância é calculada a partir do CEP
+   * informado. `origem.precisao` indica se a coordenada é do CEP ou só do bairro.
+   */
+  app.get('/api/mercados/proximos', async (req) => {
+    const { cep, ...resto } = proximosQuery.parse(req.query);
+    const origem = await resolvedorCep.resolver(cep);
+    const filtro = limpar(resto);
+    const r = buscarProximos(repo.mercadosGeo(), repo.ofertas(), origem, { ...filtro, agora: agora() });
+    const temOsm = r.itens.some((i) => i.mercado.origem === 'osm');
+    return {
+      origem,
+      raioM: filtro.raioM,
+      total: r.total,
+      itens: r.itens,
+      ...(temOsm ? { atribuicoes: ['Dados de mercados © OpenStreetMap contributors (ODbL), ainda não verificados pelos mercados.'] } : {}),
+    };
+  });
 
   /** Mesmo formato do `Catalogo` do front: permite trocar o mock por esta API sem mexer nas telas. */
   app.get('/api/catalogo', async () => repo.catalogo());
