@@ -1,0 +1,569 @@
+{
+  "info": {
+    "_postman_id": "3f6c1a2e-8b4d-4e7a-9c1f-0d2b5a7e9f11",
+    "name": "Oferta do Bairro - API",
+    "description": "Testes dos endpoints do oferta-do-bairro-back. Importe no Postman, Insomnia ou rode com Newman. A variavel baseUrl aponta para a API local (npm run dev, porta 3333). Os valores esperados vem do seed em src/data/seed.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3333", "type": "string" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('resposta nao e erro interno (500)', () => { pm.expect(pm.response.code).to.not.eql(500); });"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200 e ok', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('ok'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Catalogo",
+      "item": [
+        {
+          "name": "GET /api/catalogo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/catalogo"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com o mesmo formato do Catalogo do front', () => { pm.response.to.have.status(200); const j = pm.response.json(); ['mercados','ofertas','comentarios','avaliacoes','niveis','conquistas','pontos','usuario'].forEach((k) => pm.expect(j).to.have.property(k)); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ofertas",
+      "item": [
+        {
+          "name": "Listar todas as ofertas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 e as 18 ofertas do seed', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.total).to.eql(18); pm.expect(j.itens.length).to.eql(18); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Busca sem acento: q=cafe",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?q=cafe"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('acha Cafe mesmo digitado sem acento (2 ofertas)', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.total).to.eql(2); j.itens.forEach((o) => pm.expect(o.nome.toLowerCase()).to.include('caf')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Busca pelo nome do mercado: q=dona cida",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?q=dona%20cida"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('todas as 3 ofertas do Dona Cida', () => { const j = pm.response.json(); pm.expect(j.total).to.eql(3); j.itens.forEach((o) => pm.expect(o.mercadoId).to.eql('dona-cida')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filtros combinados: limpeza, ate 500 m, aberto agora",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?categoria=limpeza&ateM=500&abertoAgora=true"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('so detergente-bv e sabao-bv', () => { const j = pm.response.json(); pm.expect(j.itens.map((o) => o.id).sort()).to.eql(['detergente-bv', 'sabao-bv']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ordenar por preco (hortifruti)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?categoria=hortifruti&ordenar=preco"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('precos em ordem crescente', () => { const p = pm.response.json().itens.map((o) => o.preco); pm.expect(p).to.eql([...p].sort((a, b) => a - b)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Somente ofertas abaixo da media do bairro",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?abaixoDaMedia=true"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('todas com preco menor que a media', () => { const j = pm.response.json(); pm.expect(j.total).to.be.above(0); j.itens.forEach((o) => pm.expect(o.preco).to.be.below(o.mediaBairro)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Faixa de preco: 5 a 10 reais",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?precoMin=5&precoMax=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('precos dentro da faixa', () => { pm.response.to.have.status(200); pm.response.json().itens.forEach((o) => { pm.expect(o.preco).to.be.within(5, 10); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Paginacao: limit=3 offset=2",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?limit=3&offset=2"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('3 itens, total continua 18', () => { const j = pm.response.json(); pm.expect(j.itens.length).to.eql(3); pm.expect(j.limit).to.eql(3); pm.expect(j.offset).to.eql(2); pm.expect(j.total).to.eql(18); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detalhe de oferta existente: arroz-bv",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas/arroz-bv"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, mercado embutido e economia R$ 4,00 (15%)', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.id).to.eql('arroz-bv'); pm.expect(j.mercado.id).to.eql('boa-vizinhanca'); pm.expect(j.economia).to.eql({ valor: 4, percentual: 15 }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detalhe de oferta inexistente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas/nao-existe"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 com mensagem de erro', () => { pm.response.to.have.status(404); pm.expect(pm.response.json()).to.have.property('erro'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro de validacao: categoria invalida",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?categoria=xyz"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 com detalhes do campo', () => { pm.response.to.have.status(400); const j = pm.response.json(); pm.expect(j.erro).to.eql('Parâmetros inválidos'); pm.expect(j.detalhes[0].campo).to.eql('categoria'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro de validacao: ateM nao numerico",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?ateM=abc"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro de validacao: limit acima do maximo (100)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/ofertas?limit=500"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 no campo limit', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().detalhes[0].campo).to.eql('limit'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Mercados",
+      "item": [
+        {
+          "name": "Listar mercados (ordenados por distancia)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('4 mercados, o mais perto primeiro', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.total).to.eql(4); pm.expect(j.itens[0].mercado.id).to.eql('boa-vizinhanca'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mercados com hortifruti",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados?categoria=hortifruti"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('so boa-vizinhanca e pe-de-fruta, com contagem', () => { const j = pm.response.json(); pm.expect(j.itens.map((i) => i.mercado.id)).to.eql(['boa-vizinhanca', 'pe-de-fruta']); j.itens.forEach((i) => pm.expect(i.totalOfertas).to.be.above(0)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mercados abertos agora",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados?abertoAgora=true"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('tres-irmaos (fechado) nao aparece', () => { const j = pm.response.json(); pm.expect(j.total).to.eql(3); pm.expect(j.itens.map((i) => i.mercado.id)).to.not.include('tres-irmaos'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Incluir mercados sem ofertas (comOfertas=false)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados?q=zzz&comOfertas=false"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('os 4 mercados voltam com totalOfertas 0', () => { const j = pm.response.json(); pm.expect(j.total).to.eql(4); j.itens.forEach((i) => pm.expect(i.totalOfertas).to.eql(0)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mercado existente com suas ofertas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/boa-vizinhanca"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('mercado e suas 8 ofertas', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.mercado.id).to.eql('boa-vizinhanca'); pm.expect(j.ofertas.length).to.eql(8); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mercado inexistente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/mercados/nao-existe"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Busca unificada",
+      "item": [
+        {
+          "name": "GET /api/busca?q=arroz",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/busca?q=arroz"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('2 ofertas e 2 mercados', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.q).to.eql('arroz'); pm.expect(j.ofertas.length).to.eql(2); pm.expect(j.mercados.length).to.eql(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Busca sem q (campo obrigatorio)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/busca"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Lista de compras",
+      "item": [
+        {
+          "name": "Melhores ofertas para arroz e banana",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\"arroz\", \"banana\"]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/lista/melhores-ofertas"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('menor preco por item e total R$ 26,89', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.itens[0].melhor.id).to.eql('arroz-bv'); pm.expect(j.itens[1].melhor.id).to.eql('banana-pf'); pm.expect(j.totalEstimado).to.eql(26.89); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Item sem nenhuma oferta",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\"xyzabc\"]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/lista/melhores-ofertas"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('sem melhor oferta e total 0', () => { const j = pm.response.json(); pm.expect(j.itens[0].melhor).to.be.undefined; pm.expect(j.itens[0].candidatas).to.eql([]); pm.expect(j.totalEstimado).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lista vazia (erro de validacao)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": []\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/lista/melhores-ofertas"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 no campo itens', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().detalhes[0].campo).to.eql('itens'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
