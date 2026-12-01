@@ -73,7 +73,7 @@ pesa. O Nominatim público limita a 1 requisição/s (o código respeita) e exig
 
 ## Testar os endpoints (collection)
 
-`collections/oferta-do-bairro-api.postman_collection.json` tem 26 requisições com asserções (Postman v2.1).
+`collections/oferta-do-bairro-api.postman_collection.json` tem 38 requisições com asserções (Postman v2.1). A pasta "Busca por CEP (Santos)" (12 requisições, variável `cepSantos`) consulta ViaCEP e Nominatim de verdade, então precisa de internet e a primeira chamada de cada CEP é mais lenta.
 
 - **Postman / Insomnia:** importe o arquivo. A variável `baseUrl` aponta para `http://localhost:3333`.
 - **Linha de comando (Newman):** com a API rodando, execute:

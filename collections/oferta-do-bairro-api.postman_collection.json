@@ -6,7 +6,8 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:3333", "type": "string" }
+    { "key": "baseUrl", "value": "http://localhost:3333", "type": "string" },
+    { "key": "cepSantos", "value": "11060-470", "type": "string" }
   ],
   "event": [
     {
@@ -558,6 +559,193 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('400 no campo itens', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().detalhes[0].campo).to.eql('itens'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Busca por CEP (Santos)",
+      "description": "Estas requisicoes consultam ViaCEP e Nominatim de verdade (a 1a vez de cada CEP leva alguns segundos; depois vem do cache). Os testes de erro 400/422 nao dependem de rede externa.",
+      "item": [
+        {
+          "name": "CEP de Santos: endereco e coordenada",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cep/{{cepSantos}}" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, Gonzaga/Santos e coordenada dentro de Santos', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.cep).to.eql('11060-470'); pm.expect(j.bairro).to.eql('Gonzaga'); pm.expect(j.cidade).to.eql('Santos'); pm.expect(['cep', 'bairro']).to.include(j.precisao); pm.expect(j.lat).to.be.within(-24.1, -23.8); pm.expect(j.lng).to.be.within(-46.5, -46.15); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mercados proximos (raio 2 km)",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=2000" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 com origem, mercados dentro do raio e ordenados por distancia', () => { pm.response.to.have.status(200); const j = pm.response.json(); pm.expect(j.origem.cep).to.eql('11060-470'); pm.expect(j.itens.length).to.be.above(0); const d = j.itens.map((i) => i.distanciaM); pm.expect(d).to.eql([...d].sort((a, b) => a - b)); d.forEach((x) => pm.expect(x).to.be.at.most(2000)); });",
+                  "pm.test('esconde mercados ficticios e traz a atribuicao do OSM', () => { const j = pm.response.json(); j.itens.forEach((i) => pm.expect(i.mercado.ficticio).to.eql(false)); pm.expect(j.atribuicoes[0]).to.include('OpenStreetMap'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mercados de demonstracao com ofertas",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=3000&incluirFicticios=true&comOfertas=true" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('os 4 mercados de demonstracao, cada um com ofertas e economia', () => { const j = pm.response.json(); pm.expect(j.itens.map((i) => i.mercado.id).sort()).to.eql(['boa-vizinhanca', 'dona-cida', 'pe-de-fruta', 'tres-irmaos']); j.itens.forEach((i) => { pm.expect(i.totalOfertas).to.be.above(0); pm.expect(i.ofertas[0]).to.have.property('economia'); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filtro por categoria: limpeza",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=3000&incluirFicticios=true&categoria=limpeza" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('so mercados com oferta de limpeza, e so essas ofertas', () => { const j = pm.response.json(); pm.expect(j.itens.map((i) => i.mercado.id).sort()).to.eql(['boa-vizinhanca', 'tres-irmaos']); j.itens.forEach((i) => i.ofertas.forEach((o) => pm.expect(o.categoria).to.eql('limpeza'))); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Busca por nome de mercado: q=carrefour",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=10000&q=carrefour" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('acha o cadastro mesmo sem ofertas', () => { const j = pm.response.json(); pm.expect(j.itens.length).to.be.above(0); j.itens.forEach((i) => { pm.expect(i.mercado.nome.toLowerCase()).to.include('carrefour'); pm.expect(i.totalOfertas).to.eql(0); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Somente abertos agora",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=5000&abertoAgora=true" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('todos sabidamente abertos (horario desconhecido fica de fora)', () => { pm.response.to.have.status(200); pm.response.json().itens.forEach((i) => pm.expect(i.mercado.abertoAgora).to.eql(true)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Limite de resultados (limit=3)",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=5000&limit=3" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('no maximo 3 itens, total maior', () => { const j = pm.response.json(); pm.expect(j.itens.length).to.eql(3); pm.expect(j.total).to.be.above(3); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro: CEP malformado",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep=123" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 CEP_INVALIDO', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().codigo).to.eql('CEP_INVALIDO'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro: CEP fora de Santos",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep=01310-100" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 FORA_DA_REGIAO', () => { pm.response.to.have.status(422); pm.expect(pm.response.json().codigo).to.eql('FORA_DA_REGIAO'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro: CEP inexistente",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cep/11099-999" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 CEP_NAO_ENCONTRADO', () => { pm.response.to.have.status(404); pm.expect(pm.response.json().codigo).to.eql('CEP_NAO_ENCONTRADO'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro: sem o parametro cep",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 no campo cep', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().detalhes[0].campo).to.eql('cep'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erro: raio fora do limite (50 m)",
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/mercados/proximos?cep={{cepSantos}}&raioM=50" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 no campo raioM', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().detalhes[0].campo).to.eql('raioM'); });"
                 ]
               }
             }
