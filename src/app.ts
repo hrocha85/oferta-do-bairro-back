@@ -4,6 +4,7 @@ import { ZodError } from 'zod';
 import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js';
 import { ErroApi } from './domain/erros.js';
 import { registrarRotas } from './routes/api.js';
+import { registrarRotasEscrita } from './routes/escrita.js';
 import { criarResolvedorCep, type ResolvedorCep } from './services/cep.js';
 
 export interface AppOptions {
@@ -13,12 +14,14 @@ export interface AppOptions {
   /** troque nos testes para não chamar ViaCEP/Nominatim de verdade */
   resolvedorCep?: ResolvedorCep;
   agora?: () => Date;
+  /** chave dos endpoints de escrita (header `x-api-key`); sem ela a escrita responde 503 */
+  apiKey?: string | undefined;
 }
 
-export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora }: AppOptions = {}) {
+export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey }: AppOptions = {}) {
   const app = Fastify({ logger });
 
-  await app.register(cors, { origin: corsOrigins });
+  await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] });
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) {
@@ -32,6 +35,8 @@ export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = [
     return reply.code(status).send({ erro: status >= 500 ? 'Erro interno' : (err as Error).message });
   });
 
-  await registrarRotas(app, repo, { resolvedorCep, ...(agora ? { agora } : {}) });
+  const relogio = agora ?? (() => new Date());
+  await registrarRotas(app, repo, { resolvedorCep, agora: relogio });
+  await registrarRotasEscrita(app, repo, { apiKey, agora: relogio });
   return app;
 }

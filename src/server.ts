@@ -29,6 +29,7 @@ if (process.env.DATABASE_URL) {
   console.warn('DATABASE_URL não definida: usando dados do seed em memória (escritas não são persistidas).');
 }
 
-const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep });
+const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY });
+if (!process.env.API_KEY) console.warn('API_KEY não definida: endpoints de escrita (POST/PATCH/DELETE) desabilitados.');
 app.addHook('onClose', async () => { await fecharBanco?.(); });
 await app.listen({ port, host });

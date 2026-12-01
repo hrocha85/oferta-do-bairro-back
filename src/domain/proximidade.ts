@@ -2,6 +2,7 @@ import { casaBusca, economia } from './busca.js';
 import { distanciaM, type Ponto } from './geo.js';
 import { abertoAgora } from './horario.js';
 import type { Categoria, MercadoGeo, Oferta } from './types.js';
+import { vencida } from './vigencia.js';
 
 export interface FiltroProximos {
   raioM: number;
@@ -58,7 +59,7 @@ export function buscarProximos(mercados: readonly MercadoGeo[], ofertas: readonl
 
     const ofs = (porMercado.get(m.id) ?? [])
       .filter((o) => !f.categoria || o.categoria === f.categoria)
-      .filter((o) => !f.apenasVigentes || vigente(o.validade, agora))
+      .filter((o) => !f.apenasVigentes || (o.validadeAte ? !vencida(o, agora) : vigente(o.validade, agora)))
       .filter((o) => casaBusca(f.q, o, m));
 
     const nomeCasa = casaBusca(f.q, { nome: '' }, m);

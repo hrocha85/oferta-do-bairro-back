@@ -1,6 +1,7 @@
 import type { Ponto } from '../domain/geo.js';
 import { dentroDaCaixa } from '../domain/geo.js';
-import type { Catalogo, Mercado, MercadoGeo, Oferta } from '../domain/types.js';
+import { norm } from '../domain/texto.js';
+import type { Catalogo, Categoria, Fonte, Mercado, MercadoGeo, Oferta, TipoFoto } from '../domain/types.js';
 import mercados from './seed/mercados.json' with { type: 'json' };
 import mercadosOsm from './seed/mercados-osm-santos.json' with { type: 'json' };
 import ofertas from './seed/ofertas.json' with { type: 'json' };
@@ -27,6 +28,43 @@ export interface CatalogoRepository {
   mercado(id: string): Promise<Mercado | undefined>;
   oferta(id: string): Promise<Oferta | undefined>;
   catalogo(): Promise<Catalogo>;
+
+  // --- cadastro (escrita) ---
+  mercadoGeo(id: string): Promise<MercadoGeo | undefined>;
+  criarMercado(mercado: MercadoGeo): Promise<MercadoGeo>;
+  /** `undefined` se o mercado não existe. Campos ausentes ficam como estão. */
+  atualizarMercado(id: string, patch: PatchMercado): Promise<MercadoGeo | undefined>;
+  /** grava a oferta e registra o preço no histórico (`em` = momento do registro) */
+  criarOferta(oferta: Oferta, em: Date): Promise<Oferta>;
+  /** `null` apaga um campo opcional; mudar o preço registra um novo ponto no histórico */
+  atualizarOferta(id: string, patch: PatchOferta, em: Date): Promise<Oferta | undefined>;
+  removerOferta(id: string): Promise<boolean>;
+  /** soma 1 em `confirmacoes` */
+  confirmarOferta(id: string): Promise<Oferta | undefined>;
+  /** preços registrados do produto (chave = nome normalizado) desde `desde`, de qualquer mercado */
+  precosRecentes(chave: string, desde: Date): Promise<number[]>;
+}
+
+export interface PatchMercado {
+  nome?: string; nomeCurto?: string; endereco?: string; bairro?: string; cep?: string;
+  lat?: number; lng?: number; horario?: string; horarioOsm?: string; contato?: Mercado['contato']; tipo?: string;
+  verificado?: boolean;
+}
+
+export interface PatchOferta {
+  nome?: string; preco?: number; mediaBairro?: number; categoria?: Categoria; foto?: TipoFoto; fonte?: Fonte; destaque?: boolean;
+  fotoUrl?: string | null; validade?: string | null; validadeAte?: string | null;
+}
+
+/** Aplica o patch em `alvo`: `undefined` ignora, `null` remove a chave. */
+export function aplicarPatch<T extends object>(alvo: T, patch: object): T {
+  const a = alvo as Record<string, unknown>;
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    if (v === null) delete a[k];
+    else a[k] = v;
+  }
+  return alvo;
 }
 
 /** Mercados de demonstração que têm coordenadas, no formato da busca por proximidade. */
@@ -71,6 +109,55 @@ export class CatalogoEmMemoria implements CatalogoRepository {
   async catalogo(): Promise<Catalogo> {
     const demo = new Set(this.seed.demo.map((m) => m.id));
     return montarCatalogo(this.seed.demo, this.seed.ofertas.filter((o) => demo.has(o.mercadoId)));
+  }
+
+  // --- cadastro (escrita; some ao reiniciar) ---
+  private readonly historico: Array<{ chave: string; mercadoId: string; preco: number; em: Date }> = [];
+
+  async mercadoGeo(id: string) { return this.seed.geo.find((m) => m.id === id); }
+
+  async criarMercado(mercado: MercadoGeo) {
+    this.seed.geo.push(structuredClone(mercado));
+    return structuredClone(mercado);
+  }
+
+  async atualizarMercado(id: string, patch: PatchMercado) {
+    const m = this.seed.geo.find((x) => x.id === id);
+    if (!m) return undefined;
+    return structuredClone(aplicarPatch(m, patch));
+  }
+
+  async criarOferta(oferta: Oferta, em: Date) {
+    this.seed.ofertas.push(structuredClone(oferta));
+    this.historico.push({ chave: norm(oferta.nome), mercadoId: oferta.mercadoId, preco: oferta.preco, em });
+    return structuredClone(oferta);
+  }
+
+  async atualizarOferta(id: string, patch: PatchOferta, em: Date) {
+    const o = this.seed.ofertas.find((x) => x.id === id);
+    if (!o) return undefined;
+    const mudouPreco = patch.preco !== undefined && patch.preco !== o.preco;
+    aplicarPatch(o, patch);
+    if (mudouPreco) this.historico.push({ chave: norm(o.nome), mercadoId: o.mercadoId, preco: o.preco, em });
+    return structuredClone(o);
+  }
+
+  async removerOferta(id: string) {
+    const i = this.seed.ofertas.findIndex((x) => x.id === id);
+    if (i < 0) return false;
+    this.seed.ofertas.splice(i, 1);
+    return true;
+  }
+
+  async confirmarOferta(id: string) {
+    const o = this.seed.ofertas.find((x) => x.id === id);
+    if (!o) return undefined;
+    o.confirmacoes += 1;
+    return structuredClone(o);
+  }
+
+  async precosRecentes(chave: string, desde: Date) {
+    return this.historico.filter((h) => h.chave === chave && h.em >= desde).map((h) => h.preco);
   }
 }
 

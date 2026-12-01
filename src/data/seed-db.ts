@@ -1,5 +1,4 @@
 import type { MercadoGeo, Oferta } from '../domain/types.js';
-import { norm } from '../domain/texto.js';
 import type { Db } from './db.js';
 import { carregarSeed } from './repository.js';
 
@@ -29,20 +28,20 @@ export async function importarMercados(db: Db, mercados: readonly MercadoGeo[], 
 
 export async function importarOfertas(db: Db, ofertas: readonly Oferta[]) {
   for (const o of ofertas) {
-    const [novo] = await db.query<{ id: string }>(
-      `INSERT INTO ofertas (id, mercado_id, nome, preco, media_bairro, categoria, foto, arte, foto_url, fonte, validade,
-         validade_ate, confirmacoes, destaque, criada_pelo_usuario)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (id) DO NOTHING RETURNING id`,
-      [
-        o.id, o.mercadoId, o.nome, o.preco, o.mediaBairro, o.categoria, o.foto, o.arte ?? null, o.fotoUrl ?? null, o.fonte,
-        o.validade ?? null, o.validadeAte ?? null, o.confirmacoes, o.destaque ?? null, o.criadaPeloUsuario ?? null,
-      ],
+    await db.query(
+      `INSERT INTO ofertas (${COLS_INSERT_OFERTA}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (id) DO NOTHING`,
+      valoresOferta(o),
     );
-    if (novo) {
-      await db.query('INSERT INTO precos_historico (chave, mercado_id, preco) VALUES ($1, $2, $3)', [norm(o.nome), o.mercadoId, o.preco]);
-    }
   }
 }
+
+export const COLS_INSERT_OFERTA = `id, mercado_id, nome, preco, media_bairro, categoria, foto, arte, foto_url, fonte, validade,
+  validade_ate, confirmacoes, destaque, criada_pelo_usuario`;
+
+export const valoresOferta = (o: Oferta) => [
+  o.id, o.mercadoId, o.nome, o.preco, o.mediaBairro, o.categoria, o.foto, o.arte ?? null, o.fotoUrl ?? null, o.fonte,
+  o.validade ?? null, o.validadeAte ?? null, o.confirmacoes, o.destaque ?? null, o.criadaPeloUsuario ?? null,
+];
 
 /** Carrega mercados de demonstração, mercados do OSM e ofertas do seed. Pode rodar mais de uma vez. */
 export async function semearBanco(db: Db) {

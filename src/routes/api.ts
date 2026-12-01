@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { CatalogoRepository } from '../data/repository.js';
-import { buscarMercados, buscarOfertas, melhorOferta, paraView } from '../domain/busca.js';
+import { buscarMercados, buscarOfertas, economia, melhorOferta, paraView } from '../domain/busca.js';
+import { semVencidas } from '../domain/vigencia.js';
 import { buscarProximos } from '../domain/proximidade.js';
 import { CATEGORIAS } from '../domain/types.js';
 import type { ResolvedorCep } from '../services/cep.js';
@@ -67,6 +68,9 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
   /** CEP → endereço + coordenada (só Santos/SP). Útil para o front mostrar "Gonzaga, Santos" e a precisão. */
   app.get<{ Params: { cep: string } }>('/api/cep/:cep', async (req) => resolvedorCep.resolver(req.params.cep));
 
+  /** Ofertas que ainda valem: as cadastradas pela API com `validadeAte` vencida somem de todas as buscas. */
+  const ofertasVigentes = async () => semVencidas(await repo.ofertas(), agora());
+
   /**
    * Mercados perto de um CEP de Santos, com cadastro e ofertas. A distância é calculada a partir do CEP
    * informado. `origem.precisao` indica se a coordenada é do CEP ou só do bairro.
@@ -76,7 +80,7 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
     const origem = await resolvedorCep.resolver(cep);
     const filtro = limpar(resto);
     const mercados = await repo.mercadosGeoProximos(origem, filtro.raioM);
-    const ofertas = await repo.ofertasDosMercados(mercados.map((m) => m.id));
+    const ofertas = semVencidas(await repo.ofertasDosMercados(mercados.map((m) => m.id)), agora());
     const r = buscarProximos(mercados, ofertas, origem, { ...filtro, agora: agora() });
     const temOsm = r.itens.some((i) => i.mercado.origem === 'osm');
     return {
@@ -93,7 +97,7 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
 
   app.get('/api/ofertas', async (req) => {
     const f = limpar(ofertasQuery.parse(req.query));
-    return buscarOfertas(await repo.ofertas(), await repo.mercados(), f);
+    return buscarOfertas(await ofertasVigentes(), await repo.mercados(), f);
   });
 
   app.get<{ Params: { id: string } }>('/api/ofertas/:id', async (req, reply) => {
@@ -105,20 +109,27 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
 
   app.get('/api/mercados', async (req) => {
     const f = limpar(mercadosQuery.parse(req.query));
-    return buscarMercados(await repo.mercados(), await repo.ofertas(), f);
+    return buscarMercados(await repo.mercados(), await ofertasVigentes(), f);
   });
 
   app.get<{ Params: { id: string } }>('/api/mercados/:id', async (req, reply) => {
     const m = await repo.mercado(req.params.id);
-    if (!m) return reply.code(404).send({ erro: 'Mercado não encontrado' });
-    const { itens } = buscarOfertas(await repo.ofertas(), await repo.mercados(), { mercadoId: m.id, limit: 100 });
+    if (!m) {
+      // mercado real (OSM/cadastro): não tem o formato antigo do front; devolve cadastro + ofertas com economia
+      const g = await repo.mercadoGeo(req.params.id);
+      if (!g) return reply.code(404).send({ erro: 'Mercado não encontrado' });
+      const { horarioOsm: _h, abertoAgora: _a, ...publico } = g;
+      const ofertas = semVencidas(await repo.ofertasDosMercados([g.id]), agora());
+      return { mercado: publico, ofertas: ofertas.map((o) => ({ ...o, economia: economia(o) })).sort((a, b) => a.preco - b.preco) };
+    }
+    const { itens } = buscarOfertas(await ofertasVigentes(), await repo.mercados(), { mercadoId: m.id, limit: 100 });
     return { mercado: m, ofertas: itens };
   });
 
   /** Busca unificada (barra de busca): ofertas e mercados juntos. */
   app.get('/api/busca', async (req) => {
     const { q, limit } = buscaQuery.parse(req.query);
-    const [mercados, ofertas] = [await repo.mercados(), await repo.ofertas()];
+    const [mercados, ofertas] = [await repo.mercados(), await ofertasVigentes()];
     return {
       q,
       ofertas: buscarOfertas(ofertas, mercados, { q, limit }).itens,
@@ -129,8 +140,9 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
   /** Lista de compras: melhor preço por item. */
   app.post('/api/lista/melhores-ofertas', async (req) => {
     const { itens } = listaBody.parse(req.body);
-    const [ofertas, mercados] = [await repo.ofertas(), await repo.mercados()];
+    const mercados = await repo.mercados();
     const porId = new Map(mercados.map((m) => [m.id, m]));
+    const ofertas = (await ofertasVigentes()).filter((o) => porId.has(o.mercadoId));
     const resultado = itens.map((texto) => {
       const { melhor, candidatas } = melhorOferta(texto, ofertas);
       const view = (o: (typeof candidatas)[number]) => {
