@@ -49,9 +49,6 @@ export function carregarSeed() {
     demo,
     geo: [...geoDoSeed(demo), ...(structuredClone(mercadosOsm) as MercadoGeo[])],
     ofertas: structuredClone(ofertas) as Oferta[],
-    comunidade,
-    gamificacao,
-    usuario,
   };
 }
 
@@ -72,16 +69,21 @@ export class CatalogoEmMemoria implements CatalogoRepository {
   async oferta(id: string) { return this.seed.ofertas.find((o) => o.id === id); }
 
   async catalogo(): Promise<Catalogo> {
-    const { comunidade: c, gamificacao: g, usuario: u } = this.seed;
-    return {
-      mercados: this.seed.demo,
-      ofertas: this.seed.ofertas,
-      comentarios: c.comentarios as Catalogo['comentarios'],
-      avaliacoes: c.avaliacoes,
-      niveis: g.niveis,
-      conquistas: g.conquistas,
-      pontos: g.pontos,
-      usuario: u.usuario,
-    };
+    const demo = new Set(this.seed.demo.map((m) => m.id));
+    return montarCatalogo(this.seed.demo, this.seed.ofertas.filter((o) => demo.has(o.mercadoId)));
   }
+}
+
+/** Catálogo no formato do front: mercados/ofertas vêm do repositório; o resto (comunidade, níveis) ainda é fixo. */
+export function montarCatalogo(mercadosDemo: readonly Mercado[], ofertasDemo: readonly Oferta[]): Catalogo {
+  return {
+    mercados: [...mercadosDemo],
+    ofertas: [...ofertasDemo],
+    comentarios: comunidade.comentarios as Catalogo['comentarios'],
+    avaliacoes: comunidade.avaliacoes,
+    niveis: gamificacao.niveis,
+    conquistas: gamificacao.conquistas,
+    pontos: gamificacao.pontos,
+    usuario: usuario.usuario,
+  };
 }

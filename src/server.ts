@@ -1,4 +1,8 @@
 import { criarApp } from './app.js';
+import { conectar } from './data/conexao.js';
+import { migrar } from './data/migrations.js';
+import { CatalogoPostgres } from './data/postgres.js';
+import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js';
 import { CacheCepMemoria, criarResolvedorCep } from './services/cep.js';
 
 const port = Number(process.env.PORT ?? 3333);
@@ -12,5 +16,19 @@ const resolvedorCep = criarResolvedorCep({
   userAgent: process.env.GEOCODER_USER_AGENT ?? 'oferta-do-bairro-api/0.1 (https://github.com/hrocha85/oferta-do-bairro-back)',
 });
 
-const app = await criarApp({ corsOrigins, logger: true, resolvedorCep });
+// Com DATABASE_URL os dados vêm do Postgres (e a escrita persiste); sem ela, do seed em memória.
+let repo: CatalogoRepository = new CatalogoEmMemoria();
+let fecharBanco: (() => Promise<void>) | undefined;
+if (process.env.DATABASE_URL) {
+  const db = conectar(process.env.DATABASE_URL);
+  const aplicadas = await migrar(db);
+  if (aplicadas.length) console.log(`migrations aplicadas: ${aplicadas.join(', ')}`);
+  repo = new CatalogoPostgres(db);
+  fecharBanco = () => db.fechar();
+} else {
+  console.warn('DATABASE_URL não definida: usando dados do seed em memória (escritas não são persistidas).');
+}
+
+const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep });
+app.addHook('onClose', async () => { await fecharBanco?.(); });
 await app.listen({ port, host });

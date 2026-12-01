@@ -44,7 +44,7 @@ export interface MercadoGeo {
   abertoAgora?: boolean;
   contato: Mercado['contato'];
   tipo?: string;
-  origem: 'seed' | 'osm';
+  origem: 'seed' | 'osm' | 'cadastro';
   /** false = dado importado e ainda não confirmado pelo mercado */
   verificado: boolean;
   ficticio: boolean;
@@ -61,7 +61,10 @@ export interface Oferta {
   arte?: string;
   fotoUrl?: string;
   fonte: Fonte;
+  /** texto de exibição ("dd/mm"), como no front */
   validade?: string;
+  /** vencimento completo (AAAA-MM-DD) das ofertas cadastradas pela API; oferta vencida some das buscas */
+  validadeAte?: string;
   confirmacoes: number;
   destaque?: boolean;
   criadaPeloUsuario?: boolean;

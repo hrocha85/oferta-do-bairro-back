@@ -6,6 +6,7 @@
  */
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import type { MercadoGeo } from '../src/domain/types.js';
 
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const UA = 'oferta-do-bairro-importador/0.1 (https://github.com/hrocha85/oferta-do-bairro-back)';
@@ -71,3 +72,19 @@ const mercados = elementos
 const destino = fileURLToPath(new URL('../src/data/seed/mercados-osm-santos.json', import.meta.url));
 await writeFile(destino, JSON.stringify(mercados, null, 2) + '\n', 'utf8');
 console.log(`${mercados.length} mercados gravados em ${destino}`);
+
+// Com --db (e DATABASE_URL) grava também no banco. Mercados já verificados/cadastrados à mão não são sobrescritos.
+if (process.argv.includes('--db')) {
+  if (!process.env.DATABASE_URL) throw new Error('--db exige DATABASE_URL');
+  const { conectar } = await import('../src/data/conexao.js');
+  const { migrar } = await import('../src/data/migrations.js');
+  const { importarMercados } = await import('../src/data/seed-db.js');
+  const db = conectar(process.env.DATABASE_URL);
+  try {
+    await migrar(db);
+    await importarMercados(db, mercados as unknown as MercadoGeo[]);
+    console.log(`${mercados.length} mercados do OSM gravados no banco`);
+  } finally {
+    await db.fechar();
+  }
+}
