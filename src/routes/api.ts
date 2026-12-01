@@ -75,7 +75,9 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
     const { cep, ...resto } = proximosQuery.parse(req.query);
     const origem = await resolvedorCep.resolver(cep);
     const filtro = limpar(resto);
-    const r = buscarProximos(repo.mercadosGeo(), repo.ofertas(), origem, { ...filtro, agora: agora() });
+    const mercados = await repo.mercadosGeoProximos(origem, filtro.raioM);
+    const ofertas = await repo.ofertasDosMercados(mercados.map((m) => m.id));
+    const r = buscarProximos(mercados, ofertas, origem, { ...filtro, agora: agora() });
     const temOsm = r.itens.some((i) => i.mercado.origem === 'osm');
     return {
       origem,
@@ -91,45 +93,48 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
 
   app.get('/api/ofertas', async (req) => {
     const f = limpar(ofertasQuery.parse(req.query));
-    return buscarOfertas(repo.ofertas(), repo.mercados(), f);
+    return buscarOfertas(await repo.ofertas(), await repo.mercados(), f);
   });
 
   app.get<{ Params: { id: string } }>('/api/ofertas/:id', async (req, reply) => {
-    const o = repo.oferta(req.params.id);
-    const m = o && repo.mercado(o.mercadoId);
+    const o = await repo.oferta(req.params.id);
+    const m = o && (await repo.mercado(o.mercadoId));
     if (!o || !m) return reply.code(404).send({ erro: 'Oferta não encontrada' });
     return paraView(o, m);
   });
 
   app.get('/api/mercados', async (req) => {
     const f = limpar(mercadosQuery.parse(req.query));
-    return buscarMercados(repo.mercados(), repo.ofertas(), f);
+    return buscarMercados(await repo.mercados(), await repo.ofertas(), f);
   });
 
   app.get<{ Params: { id: string } }>('/api/mercados/:id', async (req, reply) => {
-    const m = repo.mercado(req.params.id);
+    const m = await repo.mercado(req.params.id);
     if (!m) return reply.code(404).send({ erro: 'Mercado não encontrado' });
-    const { itens } = buscarOfertas(repo.ofertas(), repo.mercados(), { mercadoId: m.id, limit: 100 });
+    const { itens } = buscarOfertas(await repo.ofertas(), await repo.mercados(), { mercadoId: m.id, limit: 100 });
     return { mercado: m, ofertas: itens };
   });
 
   /** Busca unificada (barra de busca): ofertas e mercados juntos. */
   app.get('/api/busca', async (req) => {
     const { q, limit } = buscaQuery.parse(req.query);
+    const [mercados, ofertas] = [await repo.mercados(), await repo.ofertas()];
     return {
       q,
-      ofertas: buscarOfertas(repo.ofertas(), repo.mercados(), { q, limit }).itens,
-      mercados: buscarMercados(repo.mercados(), repo.ofertas(), { q }).itens.slice(0, limit),
+      ofertas: buscarOfertas(ofertas, mercados, { q, limit }).itens,
+      mercados: buscarMercados(mercados, ofertas, { q }).itens.slice(0, limit),
     };
   });
 
   /** Lista de compras: melhor preço por item. */
   app.post('/api/lista/melhores-ofertas', async (req) => {
     const { itens } = listaBody.parse(req.body);
+    const [ofertas, mercados] = [await repo.ofertas(), await repo.mercados()];
+    const porId = new Map(mercados.map((m) => [m.id, m]));
     const resultado = itens.map((texto) => {
-      const { melhor, candidatas } = melhorOferta(texto, repo.ofertas());
+      const { melhor, candidatas } = melhorOferta(texto, ofertas);
       const view = (o: (typeof candidatas)[number]) => {
-        const m = repo.mercado(o.mercadoId);
+        const m = porId.get(o.mercadoId);
         return m ? paraView(o, m) : undefined;
       };
       return { item: texto, melhor: melhor && view(melhor), candidatas: candidatas.map(view).filter(Boolean) };

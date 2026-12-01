@@ -1,3 +1,5 @@
+import type { Ponto } from '../domain/geo.js';
+import { dentroDaCaixa } from '../domain/geo.js';
 import type { Catalogo, Mercado, MercadoGeo, Oferta } from '../domain/types.js';
 import mercados from './seed/mercados.json' with { type: 'json' };
 import mercadosOsm from './seed/mercados-osm-santos.json' with { type: 'json' };
@@ -7,22 +9,28 @@ import gamificacao from './seed/gamificacao.json' with { type: 'json' };
 import usuario from './seed/usuario.json' with { type: 'json' };
 
 /**
- * Porta de acesso aos dados. Hoje há só a implementação em memória (seed JSON).
- * Para produção, implemente esta interface com Postgres (+ pg_trgm/PostGIS) e
- * troque a instância criada em `criarApp` — rotas e regras de busca não mudam.
+ * Porta de acesso aos dados. Há duas implementações com o mesmo comportamento
+ * (validado pelos testes de contrato): em memória (seed JSON) e Postgres (`postgres.ts`).
+ * Rotas e regras de busca só enxergam esta interface.
+ *
+ * Todos os métodos são assíncronos para permitir um banco de verdade por trás.
  */
 export interface CatalogoRepository {
-  mercados(): readonly Mercado[];
-  /** mercados com localização (busca por CEP/proximidade) */
-  mercadosGeo(): readonly MercadoGeo[];
-  ofertas(): readonly Oferta[];
-  mercado(id: string): Mercado | undefined;
-  oferta(id: string): Oferta | undefined;
-  catalogo(): Catalogo;
+  /** mercados de demonstração, no formato do front (com `distanciaM` fixo, arte etc.) */
+  mercados(): Promise<readonly Mercado[]>;
+  /** todos os mercados com localização (busca por CEP/proximidade) */
+  mercadosGeo(): Promise<readonly MercadoGeo[]>;
+  /** pré-filtro por caixa em volta do ponto; o corte exato por distância é feito pelo domínio */
+  mercadosGeoProximos(centro: Ponto, raioM: number): Promise<readonly MercadoGeo[]>;
+  ofertas(): Promise<readonly Oferta[]>;
+  ofertasDosMercados(mercadoIds: readonly string[]): Promise<readonly Oferta[]>;
+  mercado(id: string): Promise<Mercado | undefined>;
+  oferta(id: string): Promise<Oferta | undefined>;
+  catalogo(): Promise<Catalogo>;
 }
 
 /** Mercados de demonstração que têm coordenadas, no formato da busca por proximidade. */
-function geoDoSeed(lista: Mercado[]): MercadoGeo[] {
+export function geoDoSeed(lista: readonly Mercado[]): MercadoGeo[] {
   return lista.flatMap((m) =>
     m.lat === undefined || m.lng === undefined
       ? []
@@ -34,27 +42,46 @@ function geoDoSeed(lista: Mercado[]): MercadoGeo[] {
   );
 }
 
+/** Seeds embutidos (cópias novas a cada chamada, para instâncias não compartilharem estado). */
+export function carregarSeed() {
+  const demo = structuredClone(mercados) as Mercado[];
+  return {
+    demo,
+    geo: [...geoDoSeed(demo), ...(structuredClone(mercadosOsm) as MercadoGeo[])],
+    ofertas: structuredClone(ofertas) as Oferta[],
+    comunidade,
+    gamificacao,
+    usuario,
+  };
+}
+
 export class CatalogoEmMemoria implements CatalogoRepository {
-  private readonly _mercados = mercados as Mercado[];
-  private readonly _geo: MercadoGeo[] = [...geoDoSeed(this._mercados), ...(mercadosOsm as MercadoGeo[])];
-  private readonly _ofertas = ofertas as Oferta[];
+  private readonly seed = carregarSeed();
 
-  mercados() { return this._mercados; }
-  mercadosGeo() { return this._geo; }
-  ofertas() { return this._ofertas; }
-  mercado(id: string) { return this._mercados.find((m) => m.id === id); }
-  oferta(id: string) { return this._ofertas.find((o) => o.id === id); }
+  async mercados() { return this.seed.demo; }
+  async mercadosGeo() { return this.seed.geo; }
+  async mercadosGeoProximos(centro: Ponto, raioM: number) {
+    return this.seed.geo.filter((m) => dentroDaCaixa(m, centro, raioM));
+  }
+  async ofertas() { return this.seed.ofertas; }
+  async ofertasDosMercados(ids: readonly string[]) {
+    const conjunto = new Set(ids);
+    return this.seed.ofertas.filter((o) => conjunto.has(o.mercadoId));
+  }
+  async mercado(id: string) { return this.seed.demo.find((m) => m.id === id); }
+  async oferta(id: string) { return this.seed.ofertas.find((o) => o.id === id); }
 
-  catalogo(): Catalogo {
+  async catalogo(): Promise<Catalogo> {
+    const { comunidade: c, gamificacao: g, usuario: u } = this.seed;
     return {
-      mercados: this._mercados,
-      ofertas: this._ofertas,
-      comentarios: comunidade.comentarios as Catalogo['comentarios'],
-      avaliacoes: comunidade.avaliacoes,
-      niveis: gamificacao.niveis,
-      conquistas: gamificacao.conquistas,
-      pontos: gamificacao.pontos,
-      usuario: usuario.usuario,
+      mercados: this.seed.demo,
+      ofertas: this.seed.ofertas,
+      comentarios: c.comentarios as Catalogo['comentarios'],
+      avaliacoes: c.avaliacoes,
+      niveis: g.niveis,
+      conquistas: g.conquistas,
+      pontos: g.pontos,
+      usuario: u.usuario,
     };
   }
 }
