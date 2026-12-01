@@ -18,6 +18,36 @@ export interface Mercado {
   pino: { x: number; y: number; cor?: 'verde' };
   contato: { whatsapp?: string; telefone?: string; instagram?: string; site?: string };
   ficticio: boolean;
+  /** coordenadas (só os mercados com localização real entram na busca por CEP) */
+  lat?: number;
+  lng?: number;
+}
+
+/**
+ * Mercado com localização, usado na busca por proximidade. Não tem `distanciaM` fixo:
+ * a distância é calculada a partir da origem (CEP) de cada requisição.
+ */
+export interface MercadoGeo {
+  id: string;
+  nome: string;
+  nomeCurto: string;
+  endereco: string;
+  bairro?: string;
+  cep?: string;
+  lat: number;
+  lng: number;
+  /** texto livre para exibir ("até 21h"); pode ser vazio */
+  horario: string;
+  /** opening_hours do OpenStreetMap, quando existe e dá para interpretar */
+  horarioOsm?: string;
+  /** só para os mercados de demonstração, que têm um valor fixo */
+  abertoAgora?: boolean;
+  contato: Mercado['contato'];
+  tipo?: string;
+  origem: 'seed' | 'osm' | 'cadastro';
+  /** false = dado importado e ainda não confirmado pelo mercado */
+  verificado: boolean;
+  ficticio: boolean;
 }
 
 export interface Oferta {
@@ -31,7 +61,10 @@ export interface Oferta {
   arte?: string;
   fotoUrl?: string;
   fonte: Fonte;
+  /** texto de exibição ("dd/mm"), como no front */
   validade?: string;
+  /** vencimento completo (AAAA-MM-DD) das ofertas cadastradas pela API; oferta vencida some das buscas */
+  validadeAte?: string;
   confirmacoes: number;
   destaque?: boolean;
   criadaPeloUsuario?: boolean;

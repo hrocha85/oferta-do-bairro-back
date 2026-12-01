@@ -1,0 +1,21 @@
+# Postgres local para desenvolvimento: `docker compose up -d db`
+# DATABASE_URL=postgres://oferta:oferta@localhost:5432/oferta
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: oferta
+      POSTGRES_PASSWORD: oferta
+      POSTGRES_DB: oferta
+    ports:
+      - '5432:5432'
+    volumes:
+      - dados-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U oferta -d oferta']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  dados-pg:

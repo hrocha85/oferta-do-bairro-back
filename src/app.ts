@@ -2,28 +2,41 @@ import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js';
+import { ErroApi } from './domain/erros.js';
 import { registrarRotas } from './routes/api.js';
+import { registrarRotasEscrita } from './routes/escrita.js';
+import { criarResolvedorCep, type ResolvedorCep } from './services/cep.js';
 
 export interface AppOptions {
   repo?: CatalogoRepository;
   corsOrigins?: string[];
   logger?: boolean;
+  /** troque nos testes para não chamar ViaCEP/Nominatim de verdade */
+  resolvedorCep?: ResolvedorCep;
+  agora?: () => Date;
+  /** chave dos endpoints de escrita (header `x-api-key`); sem ela a escrita responde 503 */
+  apiKey?: string | undefined;
 }
 
-export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false }: AppOptions = {}) {
+export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey }: AppOptions = {}) {
   const app = Fastify({ logger });
 
-  await app.register(cors, { origin: corsOrigins });
+  await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] });
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) {
       return reply.code(400).send({ erro: 'Parâmetros inválidos', detalhes: err.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })) });
+    }
+    if (err instanceof ErroApi) {
+      return reply.code(err.statusCode).send({ erro: err.message, codigo: err.codigo });
     }
     app.log.error(err);
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     return reply.code(status).send({ erro: status >= 500 ? 'Erro interno' : (err as Error).message });
   });
 
-  await registrarRotas(app, repo);
+  const relogio = agora ?? (() => new Date());
+  await registrarRotas(app, repo, { resolvedorCep, agora: relogio });
+  await registrarRotasEscrita(app, repo, { apiKey, agora: relogio });
   return app;
 }

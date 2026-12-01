@@ -1,14 +1,29 @@
 # Oferta do Bairro — API
 
 Backend de busca e filtros para o front [`oferta-do-bairro`](https://github.com/hrocha85/oferta-do-bairro).
-Node 22 + TypeScript + Fastify + Zod. Dados atuais: seed JSON em memória (copiado do mock do front).
+Node 22 + TypeScript + Fastify + Zod. Os dados vêm do **Postgres** (com `DATABASE_URL`) ou, sem ele, do seed em
+memória (copiado do mock do front; escritas não persistem).
 
 ```bash
 npm install
-npm run dev      # http://localhost:3333
-npm test
+npm run dev      # http://localhost:3333 (seed em memória)
+npm test         # inclui testes contra um Postgres real (PGlite), sem instalar nada
 npm run build && npm start
 ```
+
+### Banco de dados (Postgres)
+
+```bash
+docker compose up -d db                    # Postgres 16 local (docker-compose.yml)
+export DATABASE_URL=postgres://oferta:oferta@localhost:5432/oferta   # PowerShell: $env:DATABASE_URL='...'
+npm run db:semear                          # migrations + mercados/ofertas do seed (idempotente)
+npm run importar:osm -- --db               # (opcional) atualiza os mercados do OSM direto no banco
+npm run dev
+```
+
+O servidor aplica as migrations pendentes ao iniciar. Só SQL padrão (sem PostGIS): a busca por proximidade usa uma caixa
+`lat/lng` indexada e o corte exato por distância é calculado em seguida. Reimportar o OSM **nunca sobrescreve** mercados
+já verificados ou cadastrados à mão.
 
 ## Endpoints
 
@@ -20,26 +35,106 @@ npm run build && npm start
 | `GET /api/ofertas/:id` | detalhe da oferta (com mercado e economia) |
 | `GET /api/mercados` | mercados filtrados (mapa), com `totalOfertas` |
 | `GET /api/mercados/:id` | mercado + suas ofertas |
+| `GET /api/mercados/proximos?cep=` | **mercados de Santos perto de um CEP**, com cadastro e ofertas (veja abaixo) |
+| `GET /api/cep/:cep` | CEP de Santos → endereço + coordenada + precisão |
 | `GET /api/busca?q=` | busca unificada (ofertas + mercados) |
 | `POST /api/lista/melhores-ofertas` | `{ itens: ["arroz", "café"] }` → menor preço por item |
+| `POST /api/mercados` · `PATCH /api/mercados/:id` | **cadastro** de mercados (exige `x-api-key`) |
+| `POST /api/ofertas` · `PATCH`/`DELETE /api/ofertas/:id` · `POST /api/ofertas/:id/confirmar` | **cadastro** de ofertas (exige `x-api-key`) |
+
+`GET /api/mercados/:id` também aceita mercados reais (OSM/cadastro): devolve o cadastro e as ofertas com `economia`.
 
 ### Filtros de `/api/ofertas`
 `q`, `categoria` (hortifruti\|acougue\|limpeza\|mercearia), `mercadoId`, `ateM`, `abertoAgora`,
 `precoMin`, `precoMax`, `abaixoDaMedia`, `destaque`,
 `ordenar` (relevancia\|distancia\|preco\|confirmacoes\|economia), `limit` (≤100), `offset`.
 
+### Busca por CEP (Santos/SP)
+
+`GET /api/mercados/proximos?cep=11060-470&raioM=2000`
+
+Fluxo: valida o CEP e a faixa de Santos (11000-000 a 11099-999) → ViaCEP (endereço; BrasilAPI de reserva) →
+coordenada (Nominatim por CEP → AwesomeAPI → centro do bairro) → calcula a distância até cada mercado.
+CEPs não mudam, então cada resultado fica em cache (memória + `.cache/cep.json`).
+
+Parâmetros: `cep` (obrigatório), `raioM` (100–10000, padrão 2000), `comOfertas`, `categoria`, `q`, `abertoAgora`,
+`apenasVigentes`, `incluirFicticios`, `limit` (≤50, padrão 20). `total` é quantos mercados casam; `itens` respeita o `limit`.
+
+```jsonc
+{
+  "origem": { "cep": "11060-470", "bairro": "Gonzaga", "cidade": "Santos", "lat": -23.9647, "lng": -46.3302,
+              "precisao": "cep",            // "cep" ou "bairro" (centro do bairro: menos preciso)
+              "fonte": "nominatim-cep" },
+  "raioM": 2000, "total": 11,
+  "itens": [{
+    "mercado": { "id": "osm-n123", "nome": "Carrefour", "endereco": "...", "lat": -23.97, "lng": -46.31,
+                 "abertoAgora": true,       // null = horário desconhecido
+                 "origem": "osm", "verificado": false, "ficticio": false, "contato": {} },
+    "distanciaM": 777, "totalOfertas": 0, "ofertas": []
+  }],
+  "atribuicoes": ["Dados de mercados © OpenStreetMap contributors (ODbL), ..."]
+}
+```
+
+Erros: `400 CEP_INVALIDO`, `404 CEP_NAO_ENCONTRADO`, `422 FORA_DA_REGIAO`, `503 PROVEDOR_INDISPONIVEL`.
+
+**Dados de mercados.** `src/data/seed/mercados-osm-santos.json` vem do OpenStreetMap (`npm run importar:osm`; rode de vez em
+quando, nunca no caminho de uma requisição). São dados **não verificados** (poucos têm horário/telefone) e **sem ofertas** —
+as ofertas reais ainda dependem de cadastro pelos mercados ou contribuição da comunidade. Os 4 mercados de demonstração
+(`ficticio: true`) ficam escondidos, a menos que `incluirFicticios=true`.
+
+**Limites conhecidos.** A coordenada de um CEP tem precisão de rua, e pode errar algumas centenas de metros; em Santos isso
+pesa. O Nominatim público limita a 1 requisição/s (o código respeita) e exige `GEOCODER_USER_AGENT` com contato real.
+"Aberto agora" só é calculado quando o horário do OSM é simples (feriados não são considerados).
+
 ### Filtros de `/api/mercados`
 `q`, `categoria`, `ateM`, `abertoAgora`, `comOfertas` (padrão `true`).
 
-## Testar os endpoints (collection)
+## Cadastro de mercados e ofertas (escrita)
 
-`collections/oferta-do-bairro-api.postman_collection.json` tem 26 requisições com asserções (Postman v2.1).
-
-- **Postman / Insomnia:** importe o arquivo. A variável `baseUrl` aponta para `http://localhost:3333`.
-- **Linha de comando (Newman):** com a API rodando, execute:
+Defina `API_KEY` no servidor (gere uma longa: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
+e envie no header `x-api-key`. Sem `API_KEY` a escrita responde `503 ESCRITA_DESABILITADA`; chave errada, `401 NAO_AUTORIZADO`.
+As consultas (`GET`) continuam públicas.
 
 ```bash
-npx newman run collections/oferta-do-bairro-api.postman_collection.json
+curl -X POST http://localhost:3333/api/mercados -H "x-api-key: $API_KEY" -H "content-type: application/json" \
+  -d '{"nome":"Mercado Boa Praça","endereco":"Rua X, 10 - Gonzaga - Santos - SP","lat":-23.965,"lng":-46.33,"horario":"08:00-20:00"}'
+
+curl -X POST http://localhost:3333/api/ofertas -H "x-api-key: $API_KEY" -H "content-type: application/json" \
+  -d '{"mercadoId":"mercado-boa-praca-a1b2c3","nome":"Leite integral 1 L","preco":4.99,"mediaBairro":5.8,"categoria":"mercearia","validade":"2026-12-20"}'
+```
+
+| Operação | Regras |
+|---|---|
+| `POST /api/mercados` → 201 | `nome`, `endereco`, `lat`, `lng` obrigatórios; coordenadas precisam estar em Santos (senão 400). Nasce com `origem: "cadastro"` e `verificado: true`. |
+| `PATCH /api/mercados/:id` | só os campos enviados mudam; `lat` e `lng` vêm juntos. Serve também para marcar um mercado do OSM como `verificado`. Mercados de demonstração: `409`. |
+| `POST /api/ofertas` → 201 | `mercadoId` (404 se não existe), `nome`, `preco` (até 2 casas), `categoria`; opcionais `mediaBairro`, `fonte`, `foto`, `fotoUrl` (só URL http/https), `validade`, `destaque`. |
+| `PATCH /api/ofertas/:id` | `null` apaga `validade` e `fotoUrl`. Mudar o `preco` registra um novo ponto no histórico e recalcula a média. |
+| `DELETE /api/ofertas/:id` → 204 | 404 se já foi removida. |
+| `POST /api/ofertas/:id/confirmar` | soma 1 em `confirmacoes`. |
+
+**Validade.** Aceita `AAAA-MM-DD` ou `dd/mm`. Com o ano completo, a oferta **some de todas as buscas** depois do último dia
+de validade (fuso de Santos). Datas passadas ou inexistentes (31/02) são rejeitadas. As ofertas antigas, só com `dd/mm`, seguem
+como antes (`apenasVigentes` em `/api/mercados/proximos`).
+
+**Média do bairro.** Cada preço informado entra no histórico (`precos_historico`). Com 3 ou mais preços do mesmo produto nos
+últimos 30 dias (nome comparado sem acento/caixa, em qualquer mercado), `mediaBairro` é a média deles; com menos, vale o
+`mediaBairro` enviado; sem nenhum dos dois, o próprio preço (economia zero). A resposta traz `mediaBairroOrigem`
+(`historico`, `informada` ou `preco`).
+
+**Compatibilidade com o front.** `/api/catalogo`, `/api/ofertas`, `/api/mercados` e a lista de compras continuam no contrato
+antigo e só enxergam os mercados de demonstração. Mercados e ofertas cadastrados aparecem em `/api/mercados/proximos` e em
+`/api/mercados/:id`.
+
+## Testar os endpoints (collection)
+
+`collections/oferta-do-bairro-api.postman_collection.json` tem 51 requisições com asserções (Postman v2.1). A pasta "Busca por CEP (Santos)" (12 requisições, variável `cepSantos`) consulta ViaCEP e Nominatim de verdade, então precisa de internet e a primeira chamada de cada CEP é mais lenta. A pasta "Cadastro (escrita)" (13 requisições) exige a variável `apiKey` (a mesma `API_KEY` do servidor) e grava dados: rode-a em ordem, de preferência contra um banco de desenvolvimento.
+
+- **Postman / Insomnia:** importe o arquivo. A variável `baseUrl` aponta para `http://localhost:3333`; preencha `apiKey` para a pasta de cadastro.
+- **Linha de comando (Newman):** com a API rodando (`API_KEY=minha-chave npm run dev`), execute:
+
+```bash
+npx newman run collections/oferta-do-bairro-api.postman_collection.json --env-var apiKey=minha-chave
 ```
 
 ## Ligar o front
@@ -47,6 +142,7 @@ Em `oferta-do-bairro/src/data/repository.ts`, crie um `CatalogoApi` com `fetch('
 Depois mova os filtros de `Home.tsx`/`Mapa.tsx` para `/api/ofertas` e `/api/mercados`.
 
 ## Próximos passos
-- Trocar `CatalogoEmMemoria` por Postgres (`pg_trgm` para busca tolerante a erro de digitação, PostGIS para distância real por lat/lng).
-- Escrita: contribuições, joinhas, reportes, comentários (hoje ficam no localStorage do front).
-- Autenticação e moderação de ofertas enviadas pela comunidade.
+- Busca tolerante a erro de digitação (`pg_trgm`) e, se a escala pedir, PostGIS no lugar da caixa `lat/lng`.
+- Contribuições da comunidade (hoje a escrita é só por chave de administrador): login, moderação, joinhas, reportes, comentários.
+- Upload de fotos de ofertas (hoje só `fotoUrl`).
+- Fazer `/api/ofertas` e a lista de compras enxergarem também os mercados reais (hoje só os de demonstração).

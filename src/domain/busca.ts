@@ -22,18 +22,23 @@ export interface FiltroOfertas {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export function paraView(o: Oferta, m: Mercado): OfertaView {
+/** Economia da oferta em relação à média do bairro, em reais e em %. */
+export function economia(o: Pick<Oferta, 'preco' | 'mediaBairro'>) {
   const valor = r2(o.mediaBairro - o.preco);
   const percentual = o.mediaBairro > 0 ? Math.round((valor / o.mediaBairro) * 100) : 0;
+  return { valor, percentual };
+}
+
+export function paraView(o: Oferta, m: Mercado): OfertaView {
   return {
     ...o,
     mercado: { id: m.id, nome: m.nome, nomeCurto: m.nomeCurto, distanciaM: m.distanciaM, abertoAgora: m.abertoAgora, horario: m.horario },
-    economia: { valor, percentual },
+    economia: economia(o),
   };
 }
 
 /** Todas as palavras da busca devem ser prefixo de alguma palavra do nome da oferta ou do mercado. */
-export function casaBusca(q: string | undefined, o: Oferta, m: Mercado): boolean {
+export function casaBusca(q: string | undefined, o: Pick<Oferta, 'nome'>, m: Pick<Mercado, 'nome'>): boolean {
   const t = tokens(q ?? '');
   if (!t.length) return true;
   const alvo = tokens(`${o.nome} ${m.nome}`);
