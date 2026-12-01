@@ -31,6 +31,17 @@ npm run build && npm start
 ### Filtros de `/api/mercados`
 `q`, `categoria`, `ateM`, `abertoAgora`, `comOfertas` (padrão `true`).
 
+## Testar os endpoints (collection)
+
+`collections/oferta-do-bairro-api.postman_collection.json` tem 26 requisições com asserções (Postman v2.1).
+
+- **Postman / Insomnia:** importe o arquivo. A variável `baseUrl` aponta para `http://localhost:3333`.
+- **Linha de comando (Newman):** com a API rodando, execute:
+
+```bash
+npx newman run collections/oferta-do-bairro-api.postman_collection.json
+```
+
 ## Ligar o front
 Em `oferta-do-bairro/src/data/repository.ts`, crie um `CatalogoApi` com `fetch('<API>/api/catalogo')`.
 Depois mova os filtros de `Home.tsx`/`Mapa.tsx` para `/api/ofertas` e `/api/mercados`.
