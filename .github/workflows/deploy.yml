@@ -1,0 +1,121 @@
+name: Deploy Oferta do Bairro API
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar dependências, validar e compilar
+        run: |
+          rm -f package-lock.json
+          npm install --force --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+          npm prune --omit=dev
+          test -f dist/server.js
+          tar -czf "$GITHUB_WORKSPACE/api.tgz" dist package.json node_modules
+
+      - name: Enviar pacote via SCP
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.PORT }}
+          source: api.tgz
+          target: /tmp
+
+      - name: Publicar e reiniciar no servidor
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.PORT }}
+          script: |
+            exec 2>&1
+            set -e
+
+            domain="api.ofertadobairro.upbase.com.br"
+            echo "Detectando diretório de destino para '$domain'..."
+
+            if [ -d "/home/${{ secrets.USERNAME }}/public_html/$domain" ]; then
+              dest="/home/${{ secrets.USERNAME }}/public_html/$domain"
+            elif [ -d "/home/${{ secrets.USERNAME }}/$domain" ]; then
+              dest="/home/${{ secrets.USERNAME }}/$domain"
+            elif [ -d "/home/${{ secrets.USERNAME }}/domains/$domain/public_html" ]; then
+              dest="/home/${{ secrets.USERNAME }}/domains/$domain/public_html"
+            else
+              echo "ERRO: O diretório para '$domain' não foi encontrado no servidor."
+              echo "Caminhos verificados:"
+              echo " - /home/${{ secrets.USERNAME }}/public_html/$domain"
+              echo " - /home/${{ secrets.USERNAME }}/$domain"
+              echo " - /home/${{ secrets.USERNAME }}/domains/$domain/public_html"
+              echo ""
+              echo "Pastas existentes em public_html:"
+              ls -1d /home/${{ secrets.USERNAME }}/public_html/*/ 2>/dev/null || true
+              echo ""
+              echo "Pastas existentes na home:"
+              ls -1d /home/${{ secrets.USERNAME }}/*/ 2>/dev/null || true
+              echo ""
+              echo "Pastas existentes em domains:"
+              ls -1d /home/${{ secrets.USERNAME }}/domains/*/ 2>/dev/null || true
+              echo ""
+              echo "Pastas existentes em domains/*/public_html:"
+              ls -1d /home/${{ secrets.USERNAME }}/domains/*/public_html 2>/dev/null || true
+              exit 1
+            fi
+
+            echo "Publicando em: $dest"
+            cd "$dest"
+
+            # Preserva .env e .cache/ existentes; substitui apenas dist/ e node_modules/
+            rm -rf "$dest/dist" "$dest/node_modules"
+            tar -xzf /tmp/api.tgz -C "$dest"
+            rm -f /tmp/api.tgz
+
+            test -f "$dest/dist/server.js"
+            test -f "$dest/package.json"
+
+            if [ ! -f "$dest/.env" ]; then
+              echo "AVISO: Arquivo $dest/.env não encontrado."
+              echo "Crie o .env no servidor com PORT, HOST=0.0.0.0 e CORS_ORIGINS=https://ofertadobairro.upbase.com.br"
+            else
+              set -a
+              . "$dest/.env"
+              set +a
+            fi
+
+            # Carrega variáveis do .env para o processo (caso use PM2) e detecta o gerenciador
+            export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+
+            if command -v pm2 >/dev/null 2>&1; then
+              echo "Reiniciando aplicação com PM2..."
+              if pm2 describe oferta-do-bairro-api >/dev/null 2>&1; then
+                pm2 restart oferta-do-bairro-api --update-env
+              else
+                pm2 start "$dest/dist/server.js" --name oferta-do-bairro-api --cwd "$dest"
+              fi
+              pm2 save || true
+            else
+              echo "PM2 não encontrado; acionando reinício do Passenger (DirectAdmin Node.js App)..."
+              mkdir -p "$dest/tmp"
+              touch "$dest/tmp/restart.txt"
+            fi
+
+            echo "Deploy da API concluído em $dest"
