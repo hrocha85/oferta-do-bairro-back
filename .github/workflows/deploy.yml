@@ -77,8 +77,9 @@ jobs:
         env:
           DB_URL_ODB: ${{ secrets.DB_URL_ODB }}
           API_KEY_ODB: ${{ secrets.API_KEY_ODB }}
+          JWT_SECRET_ODB: ${{ secrets.JWT_SECRET_ODB }}
         with:
-          envs: DB_URL_ODB,API_KEY_ODB
+          envs: DB_URL_ODB,API_KEY_ODB,JWT_SECRET_ODB
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -127,16 +128,26 @@ jobs:
             fi
             chmod 600 "$app/.env"
 
-            # Banco: se o secret DB_URL_ODB existe (mysql://usuario:senha@localhost:3306/banco, senha com %-encoding),
-            # grava/atualiza DATABASE_URL no .env do servidor. O valor nunca é impresso.
-            if [ -n "${DB_URL_ODB:-}" ]; then
+            # Grava/atualiza VAR="valor" no .env sem nunca imprimir o valor.
+            definir_env() {
               tmp="$(mktemp "$app/.env.XXXXXX")"
               chmod 600 "$tmp"
-              grep -v -e '^DATABASE_URL=' -e '^# DATABASE_URL=' "$app/.env" > "$tmp" || true
-              printf 'DATABASE_URL="%s"\n' "$DB_URL_ODB" >> "$tmp"
+              grep -v -e "^$1=" -e "^# $1=" "$app/.env" > "$tmp" || true
+              printf '%s="%s"\n' "$1" "$2" >> "$tmp"
               mv "$tmp" "$app/.env"
-              echo "DATABASE_URL atualizada no .env a partir do secret DB_URL_ODB"
-            fi
+              echo "$1 atualizada no .env"
+            }
+
+            # Banco: se o secret DB_URL_ODB existe (mysql://usuario:senha@localhost:3306/banco, senha com %-encoding),
+            # grava/atualiza DATABASE_URL no .env do servidor.
+            if [ -n "${DB_URL_ODB:-}" ]; then definir_env DATABASE_URL "$DB_URL_ODB"; fi
+            # Sessões do login (JWT HS256): secret JWT_SECRET_ODB; sem ele o login fica desligado (503).
+            if [ -n "${JWT_SECRET_ODB:-}" ]; then definir_env JWT_SECRET "$JWT_SECRET_ODB"; fi
+            # Fotos enviadas pelos usuários: fora do release (que é trocado a cada deploy).
+            mkdir -p "$app/uploads" && chmod 755 "$app/uploads"
+            grep -q '^UPLOADS_DIR=' "$app/.env" || definir_env UPLOADS_DIR "$app/uploads"
+            # Chave do /api/admin (opcional): se o secret API_KEY_ODB existe, passa a valer no lugar da gerada no 1º deploy.
+            if [ -n "${API_KEY_ODB:-}" ]; then definir_env API_KEY "$API_KEY_ODB"; fi
 
             # Limpa o deploy antigo, que foi extraído dentro do public_html (seria servido como arquivo estático).
             rm -rf "$docroot/dist" "$docroot/node_modules" "$docroot/package.json" "$docroot/tmp" "$docroot/.env"
@@ -155,16 +166,6 @@ jobs:
             [ -f "$docroot/.htaccess" ] && chmod 644 "$docroot/.htaccess"
             chmod 755 "$docroot"
 
-            # Chave do /api/admin (opcional): se o secret API_KEY_ODB existe, passa a valer no lugar da gerada no 1º deploy.
-            if [ -n "${API_KEY_ODB:-}" ]; then
-              tmp="$(mktemp "$app/.env.XXXXXX")"
-              chmod 600 "$tmp"
-              grep -v '^API_KEY=' "$app/.env" > "$tmp" || true
-              printf 'API_KEY="%s"\n' "$API_KEY_ODB" >> "$tmp"
-              mv "$tmp" "$app/.env"
-              echo "API_KEY atualizada no .env a partir do secret API_KEY_ODB"
-            fi
-
             # espera a API subir (migrations do banco rodam no primeiro start) e mostra onde os dados ficam
             saude=""
             for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -176,5 +177,12 @@ jobs:
             echo "$saude" | grep -q '"status":"ok"' || { echo "ERRO: a API não respondeu /health"; exit 1; }
             if [ -n "${DB_URL_ODB:-}" ] && ! echo "$saude" | grep -q '"banco":"mysql"'; then
               echo "ERRO: DB_URL_ODB definido, mas a API não está usando o MySQL"; exit 1
+            fi
+            # login ligado: um token do Google inválido tem que dar 401 (503 = sem JWT_SECRET/banco)
+            if [ -n "${JWT_SECRET_ODB:-}" ]; then
+              codigo="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+                -d '{"credential":"token-invalido-de-verificacao-do-deploy"}' "https://$domain/api/auth/google" || true)"
+              echo "POST /api/auth/google com token inválido: $codigo"
+              [ "$codigo" = "401" ] || { echo "ERRO: login não está ativo (esperado 401)"; exit 1; }
             fi
             echo "Deploy da API concluído em $app"

@@ -215,6 +215,151 @@ export const MIGRATIONS_MYSQL: ReadonlyArray<{ id: string; sql: readonly string[
       `ALTER TABLE joinhas ADD COLUMN usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL, ADD KEY joinhas_usuario_idx (usuario_id)`,
     ],
   },
+  {
+    id: '004_usuarios_dados',
+    sql: [
+      // níveis do app: cadastrado | colaborador | moderador | lojista | admin
+      "UPDATE usuarios SET nivel = 'cadastrado' WHERE nivel = 'usuario'",
+      "ALTER TABLE usuarios ALTER COLUMN nivel SET DEFAULT 'cadastrado'",
+      // invalida todas as sessões de um usuário (logout geral) subindo a versão
+      'ALTER TABLE usuarios ADD COLUMN sessao_versao INT NOT NULL DEFAULT 0',
+      // lista de compras (id vem do aparelho, para a sincronização não duplicar)
+      `CREATE TABLE usuario_lista (
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        texto VARCHAR(300) NOT NULL,
+        feito TINYINT(1) NOT NULL DEFAULT 0,
+        quantidade INT NULL,
+        ordem INT NOT NULL DEFAULT 0,
+        criado_em ${AGORA},
+        atualizado_em ${AGORA},
+        PRIMARY KEY (usuario_id, id),
+        CONSTRAINT ul_usuario_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+      ) ${TABELA}`,
+      // conjuntos simples: favorito, oferta_seguida, oferta_oculta, mercado_seguido, colaborador_seguido
+      `CREATE TABLE usuario_marcacoes (
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        tipo VARCHAR(30) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        alvo_id VARCHAR(160) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+        criado_em ${AGORA},
+        PRIMARY KEY (usuario_id, tipo, alvo_id),
+        CONSTRAINT um_usuario_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+      ) ${TABELA}`,
+      // histórico de pontos (joinha, foto, reporte, comentário, oferta); pontos do usuário = soma
+      `CREATE TABLE usuario_atividades (
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        tipo VARCHAR(20) NOT NULL,
+        titulo VARCHAR(300) NOT NULL,
+        detalhe VARCHAR(300) NOT NULL DEFAULT '',
+        pontos INT NOT NULL DEFAULT 0,
+        pendente TINYINT(1) NOT NULL DEFAULT 0,
+        criado_em ${AGORA},
+        PRIMARY KEY (usuario_id, id),
+        CONSTRAINT ua_usuario_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+      ) ${TABELA}`,
+      // avisos sobre uma oferta (acabou, preço divergente...), com o local de quem avisou
+      `CREATE TABLE reportes_oferta (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        oferta_id VARCHAR(160) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+        motivo VARCHAR(20) NOT NULL,
+        texto VARCHAR(1000) NULL,
+        preco_visto VARCHAR(30) NULL,
+        lat DOUBLE NULL, lng DOUBLE NULL, precisao_m INT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT 'pendente',
+        criado_em ${AGORA},
+        atualizado_em ${AGORA},
+        PRIMARY KEY (id),
+        UNIQUE KEY ro_usuario_oferta_uq (usuario_id, oferta_id),
+        KEY ro_oferta_idx (oferta_id),
+        CONSTRAINT ro_usuario_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+      ) ${TABELA}`,
+      // fotos enviadas (produto, fachada, logo, perfil): arquivo no disco do servidor, moderadas
+      `CREATE TABLE fotos (
+        id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+        tipo VARCHAR(20) NOT NULL,
+        alvo_tipo VARCHAR(20) NULL,
+        alvo_id VARCHAR(160) NULL,
+        arquivo VARCHAR(255) NOT NULL,
+        mime VARCHAR(40) NOT NULL,
+        bytes INT NOT NULL,
+        sha256 CHAR(64) CHARACTER SET ascii NOT NULL,
+        lat DOUBLE NULL, lng DOUBLE NULL, precisao_m INT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT 'pendente',
+        motivo_rejeicao VARCHAR(500) NULL,
+        revisado_por VARCHAR(255) NULL, revisado_em DATETIME(3) NULL,
+        criado_em ${AGORA},
+        PRIMARY KEY (id),
+        KEY fotos_status_idx (status, criado_em),
+        KEY fotos_alvo_idx (alvo_tipo, alvo_id),
+        KEY fotos_usuario_idx (usuario_id)
+      ) ${TABELA}`,
+      // ofertas postadas por usuários ("compartilhar oferta"): entram pendentes para aprovação
+      `CREATE TABLE postagens (
+        id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        cliente_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        anonima TINYINT(1) NOT NULL DEFAULT 0,
+        mercado_id VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+        mercado_nome VARCHAR(255) NULL,
+        nome VARCHAR(255) NOT NULL,
+        preco DECIMAL(10, 2) NOT NULL,
+        preco_de DECIMAL(10, 2) NULL,
+        categoria VARCHAR(30) NOT NULL,
+        unidade VARCHAR(100) NULL,
+        marca VARCHAR(100) NULL,
+        validade_fim DATE NULL,
+        foto_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+        lat DOUBLE NULL, lng DOUBLE NULL, precisao_m INT NULL, distancia_m INT NULL,
+        dados LONGTEXT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT 'pendente',
+        motivo_rejeicao VARCHAR(500) NULL,
+        revisado_por VARCHAR(255) NULL, revisado_em DATETIME(3) NULL,
+        oferta_id VARCHAR(160) NULL,
+        criado_em ${AGORA},
+        atualizado_em ${AGORA},
+        PRIMARY KEY (id),
+        UNIQUE KEY postagens_cliente_uq (usuario_id, cliente_id),
+        KEY postagens_status_idx (status, criado_em),
+        KEY postagens_usuario_idx (usuario_id),
+        CONSTRAINT postagens_usuario_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+      ) ${TABELA}`,
+      // comentários em ofertas (moderados como as postagens)
+      `CREATE TABLE comentarios (
+        id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        cliente_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        oferta_id VARCHAR(160) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+        texto VARCHAR(1000) NOT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT 'pendente',
+        criado_em ${AGORA},
+        PRIMARY KEY (id),
+        UNIQUE KEY comentarios_cliente_uq (usuario_id, cliente_id),
+        KEY comentarios_oferta_idx (oferta_id, status),
+        CONSTRAINT comentarios_usuario_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+      ) ${TABELA}`,
+      // pedidos que chegam por formulário: sou lojista, contato, verificação de loja, local de loja (nova/correção)
+      `CREATE TABLE solicitacoes (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        tipo VARCHAR(20) NOT NULL,
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+        mercado_id VARCHAR(120) NULL,
+        foto_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+        lat DOUBLE NULL, lng DOUBLE NULL, precisao_m INT NULL,
+        dados LONGTEXT NOT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT 'pendente',
+        observacao_admin VARCHAR(1000) NULL,
+        revisado_por VARCHAR(255) NULL, revisado_em DATETIME(3) NULL,
+        criado_em ${AGORA},
+        PRIMARY KEY (id),
+        KEY solicitacoes_tipo_idx (tipo, status, criado_em)
+      ) ${TABELA}`,
+      // joinha com a precisão do GPS (a distância e o "perto" são calculados no servidor)
+      'ALTER TABLE joinhas ADD COLUMN precisao_m INT NULL, ADD COLUMN mercado_id VARCHAR(120) NULL',
+    ],
+  },
 ];
 
 /** Aplica as migrations pendentes, em ordem, com lock (seguro se dois processos iniciarem juntos). */

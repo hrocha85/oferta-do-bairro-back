@@ -6,6 +6,12 @@ export interface GeoJoinha {
   lng?: number | undefined;
   distanciaM?: number | undefined;
   perto?: boolean | undefined;
+  /** precisão do GPS em metros */
+  precisaoM?: number | undefined;
+  /** loja da oferta (o servidor calcula distância/perto a partir dela) */
+  mercadoId?: string | undefined;
+  /** quem deu o joinha, quando logado (o aparelho continua sendo a chave) */
+  usuarioId?: string | undefined;
 }
 
 export interface ContagemJoinha {

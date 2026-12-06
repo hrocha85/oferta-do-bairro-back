@@ -196,3 +196,46 @@ Endpoints (com `x-api-key` = `API_KEY`):
 - `GET /api/admin/coletas` — log dos últimos pacotes.
 Públicos (só ofertas **aprovadas e vigentes**, mesmo formato de `public/dados`): `GET /api/v2/ofertas`, `/api/v2/lojas`, `/api/v2/meta`.
 Sem MySQL essas rotas respondem `503 SEM_BANCO`.
+
+### Login, dados do usuário e comunidade (só MySQL) — migration `004_usuarios_dados`
+
+**Login com Google.** O app manda o `credential` do botão do Google (ID token) para `POST /api/auth/google`.
+O servidor valida a assinatura com as chaves públicas do Google (JWKS), o emissor, a audiência
+(`GOOGLE_CLIENT_IDS`, padrão = client id do site), a validade e o e-mail verificado; cria/atualiza o usuário
+(`usuarios`, por `google_sub`/e-mail) e devolve `{ token, expiraEm, usuario }`. O `token` é um JWT HS256 de 30 dias
+assinado com `JWT_SECRET` (secret `JWT_SECRET_ODB`, gravado no `.env` pelo deploy). Envie `Authorization: Bearer <token>`.
+E-mails em `ADMIN_EMAILS` (padrão `hrocha85@gmail.com`) entram como `admin`. Sem `JWT_SECRET` o login responde 503.
+Token inválido/expirado => **401**. `POST /api/auth/sair-de-todos` invalida todos os tokens do usuário.
+
+| Tabela | O que guarda |
+|---|---|
+| `usuarios` | conta (Google), nível (`cadastrado`/`colaborador`/`moderador`/`lojista`/`admin`), pontos, preferências (`dados` JSON: bairro, onboarding, visão da lista, perfil...) |
+| `usuario_lista` | lista de compras: `id` do app, texto, feito, quantidade, ordem |
+| `usuario_marcacoes` | salvos (`favorito`), `oferta_seguida`, `oferta_oculta`, `mercado_seguido`, `colaborador_seguido` |
+| `usuario_atividades` | histórico de pontos (id do app; pontos = soma) |
+| `reportes_oferta` | avisos "acabou / preço diferente" por usuário e oferta, com lat/lng/precisão |
+| `comentarios` | comentários em ofertas (pendentes) |
+| `postagens` | ofertas compartilhadas por usuários: produto, preço, loja, foto, lat/lng/precisão, distância calculada — `pendente` até aprovação |
+| `fotos` | fotos enviadas (produto, fachada, logo, perfil): arquivo em `UPLOADS_DIR`, mime, bytes, sha256, quem enviou, lat/lng — `pendente` até aprovação |
+| `solicitacoes` | sou lojista, contato, verificação de loja (logo), local de loja (nova/correção, com lat/lng) |
+| `joinhas` | + `usuario_id` (quando logado), `precisao_m`, `mercado_id` |
+
+**Endpoints do usuário** (Bearer obrigatório):
+`GET /api/me` (tudo: usuário, lista, salvos, ocultas, seguidos, preferências, atividades, reportes, comentários, postagens) ·
+`PATCH /api/me` `{nome?, preferencias?}` · `PUT /api/me/lista` `{itens}` (substitui) ·
+`PUT /api/me/marcacoes/:tipo` `{ids}` / `POST|DELETE /api/me/marcacoes/:tipo/:id` — tipos `favoritos`, `ocultas`,
+`ofertas-seguidas`, `mercados-seguidos`, `colaboradores-seguidos` · `POST /api/me/atividades` · `PUT|DELETE /api/me/reportes/:ofertaId` ·
+`POST /api/me/comentarios` · `GET /api/me/postagens` ·
+`POST /api/me/sincronizar` — junta os dados do aparelho no primeiro login; **idempotente** (união por id; em conflito o servidor ganha).
+
+**Comunidade:** `POST /api/postagens` (Bearer; aceita `fotoUrl` data URL) · `POST /api/fotos` (Bearer; `{dataUrl, tipo, alvoTipo?, alvoId?, lat?, lng?, precisaoM?}`;
+JPEG/PNG/WebP conferidos pelos bytes, até `FOTO_MAX_BYTES` = 5 MB, 30/h por usuário) · `GET /api/fotos/:id` (só aprovadas) ·
+`GET /api/v2/postagens` (aprovadas, sem coordenadas, anônimas sem autor) · `POST /api/locais` (Bearer; loja nova ou correção, lat/lng obrigatórios, fachada opcional) ·
+`POST /api/mercados/:id/verificacao` (Bearer; logo) · `POST /api/sou-lojista` e `POST /api/contato` (login opcional; 10/h por IP).
+
+**Joinha perto da loja (LP-41):** mande `mercadoId`, `lat`, `lng`, `precisaoM` no joinha; com a loja conhecida o servidor
+recalcula distância e `perto` (raio `PERTO_RAIO_M` = 300 m, descontando até 100 m de imprecisão; GPS pior que 500 m nunca conta).
+
+**Moderação** (x-api-key ou Bearer de admin): `GET /api/admin/postagens|fotos|solicitacoes?status=pendente`,
+`POST /api/admin/{postagens|fotos|solicitacoes}/status` `{ids, status, motivo?}`, `GET /api/admin/fotos/:id/arquivo`.
+Aprovar uma postagem aprova a foto dela. As rotas `/api/admin/*` do catálogo também aceitam Bearer de admin.
