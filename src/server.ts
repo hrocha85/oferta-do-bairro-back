@@ -13,6 +13,8 @@ import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js
 import { CacheCepMemoria, criarResolvedorCep } from './services/cep.js';
 import { ComunidadeMysql } from './data/mysql/comunidade.js';
 import { UsuariosMysql } from './data/mysql/usuarios.js';
+import { ContasMysql } from './data/mysql/contas.js';
+import { criarMailer, REMETENTE_PADRAO } from './services/email.js';
 import { ArmazemFotos } from './services/armazemFotos.js';
 import { criarSessoes, criarVerificadorGoogle, GOOGLE_CLIENT_ID_PADRAO } from './services/auth.js';
 
@@ -33,6 +35,7 @@ let joinhas: JoinhaRepository = new JoinhasEmMemoria();
 let banco = 'memoria';
 let ofertasCatalogo: OfertasCatalogoMysql | undefined;
 let usuarios: UsuariosMysql | undefined;
+let contas: ContasMysql | undefined;
 let comunidade: ComunidadeMysql | undefined;
 let fecharBanco: (() => Promise<void>) | undefined;
 const databaseUrl = process.env.DATABASE_URL;
@@ -54,6 +57,7 @@ if (ehUrlMysql(databaseUrl)) {
   joinhas = new JoinhasMysql(db);
   ofertasCatalogo = new OfertasCatalogoMysql(db);
   usuarios = new UsuariosMysql(db, adminEmails);
+  contas = new ContasMysql(db, adminEmails);
   comunidade = new ComunidadeMysql(db);
   fecharBanco = () => db.fechar();
 } else if (databaseUrl) {
@@ -68,8 +72,11 @@ if (ehUrlMysql(databaseUrl)) {
   console.warn('DATABASE_URL não definida: usando dados do seed em memória (escritas não são persistidas).');
 }
 
+// E-mails (confirmar e-mail, redefinir senha): SMTP_URL se definida; senão o sendmail da hospedagem.
+const mailer = criarMailer({ smtpUrl: process.env.SMTP_URL, remetente: process.env.EMAIL_REMETENTE ?? REMETENTE_PADRAO, sendmail: process.env.SENDMAIL_PATH });
+console.log(mailer ? `e-mail de saída: ${mailer.descricao}` : 'e-mail de saída desligado (sem SMTP_URL nem sendmail): cadastros não recebem link.');
 const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, banco, ofertasCatalogo, trustProxy: process.env.TRUST_PROXY === '1',
-  usuarios, comunidade, sessoes, fotos, verificarGoogle: criarVerificadorGoogle(googleClientIds),
+  usuarios, contas, mailer, appUrl: process.env.APP_URL, comunidade, sessoes, fotos, verificarGoogle: criarVerificadorGoogle(googleClientIds),
   ...(process.env.FOTO_MAX_BYTES ? { fotoMaxBytes: Number(process.env.FOTO_MAX_BYTES) } : {}),
   ...(process.env.PERTO_RAIO_M ? { raioPertoM: Number(process.env.PERTO_RAIO_M) } : {}),
 });
