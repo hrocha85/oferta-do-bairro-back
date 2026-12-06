@@ -42,6 +42,20 @@ já verificados ou cadastrados à mão.
 | `POST /api/mercados` · `PATCH /api/mercados/:id` | **cadastro** de mercados (exige `x-api-key`) |
 | `POST /api/ofertas` · `PATCH`/`DELETE /api/ofertas/:id` · `POST /api/ofertas/:id/confirmar` | **cadastro** de ofertas (exige `x-api-key`) |
 
+### Joinhas ("Valeu!") contados entre todos
+Anônimo: o app manda um `deviceId` (uuid guardado no aparelho). 1 joinha por oferta e dispositivo; repetir não soma.
+O `ofertaId` é texto livre (`[A-Za-z0-9._:~-]`, até 120), pois as ofertas do app vêm de JSON estático. Tabela `joinhas` (migration `002_joinhas`, só com `DATABASE_URL`; sem ele, memória).
+
+| Rota | Descrição |
+|---|---|
+| `POST /api/ofertas/:id/joinha` | corpo `{ deviceId, lat?, lng?, distanciaM?, perto? }` → `{ ofertaId, total, perto, votou: true }` |
+| `DELETE /api/ofertas/:id/joinha` | `deviceId` no corpo ou em `?deviceId=` → `{ total, perto, votou: false }` |
+| `GET /api/ofertas/:id/joinha?deviceId=` | contagem de uma oferta e se este dispositivo já votou |
+| `GET /api/joinhas?ids=a,b,c&deviceId=` | em lote (até 200): `{ itens: {id: total}, perto: {id: n}, meus: [ids] }` |
+
+Limite de escritas: 120/min por IP e 30/min por dispositivo (`429 MUITAS_REQUISICOES`). Atrás de proxy, use `TRUST_PROXY=1` para o IP real.
+`lat/lng/distanciaM/perto` são opcionais e servem à futura confirmação "perto da loja"; `perto` conta à parte.
+
 `GET /api/mercados/:id` também aceita mercados reais (OSM/cadastro): devolve o cadastro e as ofertas com `economia`.
 
 ### Filtros de `/api/ofertas`
@@ -146,3 +160,10 @@ Depois mova os filtros de `Home.tsx`/`Mapa.tsx` para `/api/ofertas` e `/api/merc
 - Contribuições da comunidade (hoje a escrita é só por chave de administrador): login, moderação, joinhas, reportes, comentários.
 - Upload de fotos de ofertas (hoje só `fotoUrl`).
 - Fazer `/api/ofertas` e a lista de compras enxergarem também os mercados reais (hoje só os de demonstração).
+
+## Deploy (produção)
+Push na `main` → GitHub Actions (`deploy.yml`): testa, compila e envia por SSH para o mesmo servidor do WWork
+(DirectAdmin + CloudLinux). A API roda no Passenger ("Setup Node.js App", Node 22) com app root em
+`~/apps/oferta-do-bairro-api` (fora do `public_html`), entrada `start.cjs` (carrega o `.env` e importa `release/dist/server.js`).
+O `.env` fica só no servidor (`~/apps/oferta-do-bairro-api/.env`, chmod 600) e é criado no primeiro deploy com uma `API_KEY` gerada lá.
+URL: https://api.ofertadobairro.upbase.com.br

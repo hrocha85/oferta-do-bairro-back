@@ -1,6 +1,7 @@
 import { criarApp } from './app.js';
 import { conectar } from './data/conexao.js';
 import { migrar } from './data/migrations.js';
+import { JoinhasEmMemoria, JoinhasPostgres, type JoinhaRepository } from './data/joinhas.js';
 import { CatalogoPostgres } from './data/postgres.js';
 import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js';
 import { CacheCepMemoria, criarResolvedorCep } from './services/cep.js';
@@ -18,18 +19,20 @@ const resolvedorCep = criarResolvedorCep({
 
 // Com DATABASE_URL os dados vêm do Postgres (e a escrita persiste); sem ela, do seed em memória.
 let repo: CatalogoRepository = new CatalogoEmMemoria();
+let joinhas: JoinhaRepository = new JoinhasEmMemoria();
 let fecharBanco: (() => Promise<void>) | undefined;
 if (process.env.DATABASE_URL) {
   const db = conectar(process.env.DATABASE_URL);
   const aplicadas = await migrar(db);
   if (aplicadas.length) console.log(`migrations aplicadas: ${aplicadas.join(', ')}`);
   repo = new CatalogoPostgres(db);
+  joinhas = new JoinhasPostgres(db);
   fecharBanco = () => db.fechar();
 } else {
   console.warn('DATABASE_URL não definida: usando dados do seed em memória (escritas não são persistidas).');
 }
 
-const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY });
+const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, trustProxy: process.env.TRUST_PROXY === '1' });
 if (!process.env.API_KEY) console.warn('API_KEY não definida: endpoints de escrita (POST/PATCH/DELETE) desabilitados.');
 app.addHook('onClose', async () => { await fecharBanco?.(); });
 await app.listen({ port, host });
