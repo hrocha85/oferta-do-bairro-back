@@ -28,7 +28,7 @@ jobs:
           npm run build
           npm prune --omit=dev
           test -f dist/server.js
-          tar -czf "$GITHUB_WORKSPACE/api.tgz" dist package.json node_modules
+          tar -czf "$GITHUB_WORKSPACE/api.tgz" dist package.json node_modules start.cjs
 
       - name: Enviar pacote via SCP
         uses: appleboy/scp-action@v0.1.7
@@ -51,71 +51,59 @@ jobs:
             exec 2>&1
             set -e
 
+            # Mesmo servidor do WWork (DirectAdmin + CloudLinux). A API Node roda no Passenger ("Setup Node.js App"):
+            # app root FORA do public_html (o .env nunca fica exposto); o public_html do subdomínio só recebe o
+            # .htaccess do Passenger, gerado pelo cloudlinux-selector.
             domain="api.ofertadobairro.upbase.com.br"
-            echo "Detectando diretório de destino para '$domain'..."
+            app_rel="apps/oferta-do-bairro-api"
+            app="$HOME/$app_rel"
+            docroot="$HOME/domains/$domain/public_html"
+            node_ver="22"
+            test -d "$docroot" || { echo "ERRO: subdomínio $domain não existe no DirectAdmin ($docroot)"; exit 1; }
 
-            if [ -d "/home/${{ secrets.USERNAME }}/public_html/$domain" ]; then
-              dest="/home/${{ secrets.USERNAME }}/public_html/$domain"
-            elif [ -d "/home/${{ secrets.USERNAME }}/$domain" ]; then
-              dest="/home/${{ secrets.USERNAME }}/$domain"
-            elif [ -d "/home/${{ secrets.USERNAME }}/domains/$domain/public_html" ]; then
-              dest="/home/${{ secrets.USERNAME }}/domains/$domain/public_html"
-            else
-              echo "ERRO: O diretório para '$domain' não foi encontrado no servidor."
-              echo "Caminhos verificados:"
-              echo " - /home/${{ secrets.USERNAME }}/public_html/$domain"
-              echo " - /home/${{ secrets.USERNAME }}/$domain"
-              echo " - /home/${{ secrets.USERNAME }}/domains/$domain/public_html"
-              echo ""
-              echo "Pastas existentes em public_html:"
-              ls -1d /home/${{ secrets.USERNAME }}/public_html/*/ 2>/dev/null || true
-              echo ""
-              echo "Pastas existentes na home:"
-              ls -1d /home/${{ secrets.USERNAME }}/*/ 2>/dev/null || true
-              echo ""
-              echo "Pastas existentes em domains:"
-              ls -1d /home/${{ secrets.USERNAME }}/domains/*/ 2>/dev/null || true
-              echo ""
-              echo "Pastas existentes em domains/*/public_html:"
-              ls -1d /home/${{ secrets.USERNAME }}/domains/*/public_html 2>/dev/null || true
-              exit 1
-            fi
-
-            echo "Publicando em: $dest"
-            cd "$dest"
-
-            # Preserva .env e .cache/ existentes; substitui apenas dist/ e node_modules/
-            rm -rf "$dest/dist" "$dest/node_modules"
-            tar -xzf /tmp/api.tgz -C "$dest"
+            mkdir -p "$app/.cache" "$app/tmp"
+            rm -rf "$app/release.new"
+            mkdir -p "$app/release.new"
+            tar -xzf /tmp/api.tgz -C "$app/release.new"
             rm -f /tmp/api.tgz
+            mv "$app/release.new/start.cjs" "$app/start.cjs"
+            rm -rf "$app/release.old"
+            [ -d "$app/release" ] && mv "$app/release" "$app/release.old"
+            mv "$app/release.new" "$app/release"
+            test -f "$app/release/dist/server.js"
 
-            test -f "$dest/dist/server.js"
-            test -f "$dest/package.json"
-
-            if [ ! -f "$dest/.env" ]; then
-              echo "AVISO: Arquivo $dest/.env não encontrado."
-              echo "Crie o .env no servidor com PORT, HOST=0.0.0.0 e CORS_ORIGINS=https://ofertadobairro.upbase.com.br"
-            else
-              set -a
-              . "$dest/.env"
-              set +a
+            # .env: criado uma vez (chave de escrita gerada aqui, nunca sai do servidor); depois só é preservado.
+            if [ ! -f "$app/.env" ]; then
+              umask 077
+              {
+                echo "PORT=3000"
+                echo "HOST=0.0.0.0"
+                echo "CORS_ORIGINS=https://ofertadobairro.upbase.com.br"
+                echo "TRUST_PROXY=1"
+                echo "CEP_CACHE_FILE=.cache/cep.json"
+                echo "GEOCODER_USER_AGENT=oferta-do-bairro-api/0.1 (hrocha85@gmail.com)"
+                echo "API_KEY=$(openssl rand -hex 32)"
+                echo "# DATABASE_URL=postgres://usuario:senha@host:5432/banco"
+              } > "$app/.env"
+              echo ".env criado em $app/.env"
             fi
+            chmod 600 "$app/.env"
 
-            # Carrega variáveis do .env para o processo (caso use PM2) e detecta o gerenciador
-            export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+            # Limpa o deploy antigo, que foi extraído dentro do public_html (seria servido como arquivo estático).
+            rm -rf "$docroot/dist" "$docroot/node_modules" "$docroot/package.json" "$docroot/tmp" "$docroot/.env"
+            [ -f "$docroot/index.html" ] && mv "$docroot/index.html" "$docroot/index.html.placeholder"
 
-            if command -v pm2 >/dev/null 2>&1; then
-              echo "Reiniciando aplicação com PM2..."
-              if pm2 describe oferta-do-bairro-api >/dev/null 2>&1; then
-                pm2 restart oferta-do-bairro-api --update-env
-              else
-                pm2 start "$dest/dist/server.js" --name oferta-do-bairro-api --cwd "$dest"
-              fi
-              pm2 save || true
+            if cloudlinux-selector get --json --interpreter nodejs 2>/dev/null | grep -q "\"$app_rel\""; then
+              echo "Reiniciando a aplicação Node no Passenger..."
+              cloudlinux-selector restart --json --interpreter nodejs --app-root "$app_rel"
             else
-              echo "PM2 não encontrado; acionando reinício do Passenger (DirectAdmin Node.js App)..."
-              mkdir -p "$dest/tmp"
-              touch "$dest/tmp/restart.txt"
+              echo "Criando a aplicação Node no Passenger (Node $node_ver)..."
+              cloudlinux-selector create --json --interpreter nodejs --version "$node_ver" --app-root "$app_rel" \
+                --domain "$domain" --app-uri / --app-mode production --startup-file start.cjs
             fi
+            rm -rf "$app/release.old"
 
-            echo "Deploy da API concluído em $dest"
+            sleep 3
+            echo "Health local:"; curl -sS -m 20 "https://$domain/health" || true
+            echo
+            echo "Deploy da API concluído em $app"

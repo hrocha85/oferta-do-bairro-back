@@ -160,3 +160,10 @@ Depois mova os filtros de `Home.tsx`/`Mapa.tsx` para `/api/ofertas` e `/api/merc
 - Contribuições da comunidade (hoje a escrita é só por chave de administrador): login, moderação, joinhas, reportes, comentários.
 - Upload de fotos de ofertas (hoje só `fotoUrl`).
 - Fazer `/api/ofertas` e a lista de compras enxergarem também os mercados reais (hoje só os de demonstração).
+
+## Deploy (produção)
+Push na `main` → GitHub Actions (`deploy.yml`): testa, compila e envia por SSH para o mesmo servidor do WWork
+(DirectAdmin + CloudLinux). A API roda no Passenger ("Setup Node.js App", Node 22) com app root em
+`~/apps/oferta-do-bairro-api` (fora do `public_html`), entrada `start.cjs` (carrega o `.env` e importa `release/dist/server.js`).
+O `.env` fica só no servidor (`~/apps/oferta-do-bairro-api/.env`, chmod 600) e é criado no primeiro deploy com uma `API_KEY` gerada lá.
+URL: https://api.ofertadobairro.upbase.com.br
