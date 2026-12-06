@@ -2,6 +2,12 @@ import { criarApp } from './app.js';
 import { conectar } from './data/conexao.js';
 import { migrar } from './data/migrations.js';
 import { JoinhasEmMemoria, JoinhasPostgres, type JoinhaRepository } from './data/joinhas.js';
+import { CatalogoMysql } from './data/mysql/catalogo.js';
+import { conectarMysql, ehUrlMysql } from './data/mysql/conexao.js';
+import { JoinhasMysql } from './data/mysql/joinhas.js';
+import { migrarMysql } from './data/mysql/migrations.js';
+import { OfertasCatalogoMysql } from './data/mysql/ofertasCatalogo.js';
+import { semearSeVazio } from './data/mysql/seed.js';
 import { CatalogoPostgres } from './data/postgres.js';
 import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js';
 import { CacheCepMemoria, criarResolvedorCep } from './services/cep.js';
@@ -20,11 +26,27 @@ const resolvedorCep = criarResolvedorCep({
 // Com DATABASE_URL os dados vêm do Postgres (e a escrita persiste); sem ela, do seed em memória.
 let repo: CatalogoRepository = new CatalogoEmMemoria();
 let joinhas: JoinhaRepository = new JoinhasEmMemoria();
+let banco = 'memoria';
+let ofertasCatalogo: OfertasCatalogoMysql | undefined;
 let fecharBanco: (() => Promise<void>) | undefined;
-if (process.env.DATABASE_URL) {
-  const db = conectar(process.env.DATABASE_URL);
+const databaseUrl = process.env.DATABASE_URL;
+if (ehUrlMysql(databaseUrl)) {
+  // MySQL/MariaDB (hospedagem compartilhada): migra e, na primeira vez, carrega o seed
+  const db = conectarMysql(databaseUrl);
+  const aplicadas = await migrarMysql(db);
+  if (aplicadas.length) console.log(`migrations aplicadas (mysql): ${aplicadas.join(', ')}`);
+  const seed = await semearSeVazio(db);
+  if (seed) console.log(`seed carregado: ${seed.mercados} mercados, ${seed.ofertas} ofertas`);
+  banco = 'mysql';
+  repo = new CatalogoMysql(db);
+  joinhas = new JoinhasMysql(db);
+  ofertasCatalogo = new OfertasCatalogoMysql(db);
+  fecharBanco = () => db.fechar();
+} else if (databaseUrl) {
+  const db = conectar(databaseUrl);
   const aplicadas = await migrar(db);
   if (aplicadas.length) console.log(`migrations aplicadas: ${aplicadas.join(', ')}`);
+  banco = 'postgres';
   repo = new CatalogoPostgres(db);
   joinhas = new JoinhasPostgres(db);
   fecharBanco = () => db.fechar();
@@ -32,7 +54,7 @@ if (process.env.DATABASE_URL) {
   console.warn('DATABASE_URL não definida: usando dados do seed em memória (escritas não são persistidas).');
 }
 
-const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, trustProxy: process.env.TRUST_PROXY === '1' });
+const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, banco, ofertasCatalogo, trustProxy: process.env.TRUST_PROXY === '1' });
 if (!process.env.API_KEY) console.warn('API_KEY não definida: endpoints de escrita (POST/PATCH/DELETE) desabilitados.');
 app.addHook('onClose', async () => { await fecharBanco?.(); });
 // Atrás do Passenger (CloudLinux "Setup Node.js App"), quem escolhe o socket é ele.

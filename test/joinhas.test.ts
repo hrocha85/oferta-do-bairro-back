@@ -3,6 +3,8 @@ import { criarApp } from '../src/app.js';
 import { JoinhasEmMemoria, JoinhasPostgres, type JoinhaRepository } from '../src/data/joinhas.js';
 import { criarLimiteTaxa } from '../src/services/limiteTaxa.js';
 import { criarBancoDeTeste } from './banco.js';
+import { criarBancoMysqlDeTeste, temMysql } from './banco-mysql.js';
+import { JoinhasMysql } from '../src/data/mysql/joinhas.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -21,6 +23,7 @@ describe('limite de taxa', () => {
 const impls: Array<[string, () => Promise<{ repo: JoinhaRepository; fechar: () => Promise<void> }>]> = [
   ['memória', async () => ({ repo: new JoinhasEmMemoria(), fechar: async () => {} })],
   ['postgres', async () => { const { db } = await criarBancoDeTeste({ semear: false }); return { repo: new JoinhasPostgres(db), fechar: () => db.fechar() }; }],
+  ...(temMysql ? [['mysql', async () => { const { db, fechar } = await criarBancoMysqlDeTeste({ semear: false }); return { repo: new JoinhasMysql(db), fechar }; }] as (typeof impls)[number]] : []),
 ];
 
 describe.each(impls)('joinhas (%s)', (_n, criar) => {

@@ -6,6 +6,8 @@ import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js
 import { ErroApi } from './domain/erros.js';
 import { registrarRotas } from './routes/api.js';
 import { registrarRotasEscrita } from './routes/escrita.js';
+import type { OfertasCatalogoMysql } from './data/mysql/ofertasCatalogo.js';
+import { registrarRotasOfertasCatalogo } from './routes/ofertasCatalogo.js';
 import { registrarRotasJoinhas, type OpcoesJoinhas } from './routes/joinhas.js';
 import { criarResolvedorCep, type ResolvedorCep } from './services/cep.js';
 
@@ -21,11 +23,15 @@ export interface AppOptions {
   /** joinhas por oferta (memória por padrão; Postgres no servidor) */
   joinhas?: JoinhaRepository;
   limitesJoinha?: OpcoesJoinhas;
+  /** fonte da verdade das ofertas (só com MySQL); sem ela as rotas /api/admin e /api/v2 respondem 503 */
+  ofertasCatalogo?: OfertasCatalogoMysql;
   /** atrás de proxy (Apache/Passenger/nginx) para que `req.ip` seja o IP real do cliente */
   trustProxy?: boolean;
+  /** rótulo do armazenamento, mostrado em /health */
+  banco?: string;
 }
 
-export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false }: AppOptions = {}) {
+export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo }: AppOptions = {}) {
   const app = Fastify({ logger, trustProxy });
 
   await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] });
@@ -43,8 +49,9 @@ export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = [
   });
 
   const relogio = agora ?? (() => new Date());
-  await registrarRotas(app, repo, { resolvedorCep, agora: relogio });
+  await registrarRotas(app, repo, { resolvedorCep, agora: relogio, ...(banco ? { banco } : {}) });
   await registrarRotasEscrita(app, repo, { apiKey, agora: relogio });
   await registrarRotasJoinhas(app, joinhas, { agora: () => relogio().getTime(), ...limitesJoinha });
+  await registrarRotasOfertasCatalogo(app, { repo: ofertasCatalogo, apiKey, agora: relogio });
   return app;
 }
