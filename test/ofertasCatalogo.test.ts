@@ -204,3 +204,79 @@ describe.skipIf(!temMysql)('fonte da verdade (MySQL)', () => {
     expect(depois).toBe(antes);
   });
 });
+
+describe.skipIf(!temMysql)('pacote completo remove o que a loja deixou de publicar', () => {
+  let app: FastifyInstance;
+  let db: DbMy;
+  let fechar: () => Promise<void>;
+  let agora = new Date('2026-12-06T15:00:00Z');
+  const importar = (payload: object) => app.inject({ method: 'POST', url: '/api/admin/importar', headers: H, payload });
+  const publicas = async () => ((await app.inject({ method: 'GET', url: '/api/v2/ofertas' })).json() as Array<{ id: string; mercadoIds: string[] }>);
+
+  beforeAll(async () => {
+    const b = await criarBancoMysqlDeTeste({ semear: false });
+    db = b.db;
+    fechar = b.fechar;
+    app = await criarApp({ repo: b.repo, apiKey: CHAVE, ofertasCatalogo: new OfertasCatalogoMysql(db, { esperaFilaMs: 300, esperaTravaSegundos: 1 }), agora: () => agora });
+  });
+  afterAll(async () => { await fechar(); });
+
+  it('sem `completo` o que não veio fica; com `completo` some só das lojas do pacote, e volta se reaparecer', async () => {
+    await importar({ referencia: 'base', lojas, autoAprovar: true, ofertas: [
+      ofertaBase('a1', { mercadoIds: ['loja-a'] }), ofertaBase('a2', { mercadoIds: ['loja-a'], nome: 'A dois' }),
+      ofertaBase('b1', { mercadoIds: ['loja-b'], nome: 'B um' }), ofertaBase('ab', { mercadoIds: ['loja-a', 'loja-b'], nome: 'A e B' }),
+      ofertaBase('velha', { mercadoIds: ['loja-a'], nome: 'Velha', validadeFim: '2026-12-05' }),
+    ] });
+    expect((await publicas()).map((o) => o.id)).toEqual(['a1', 'a2', 'ab', 'b1']);
+
+    // sem `completo`: nada some
+    const parcial = await importar({ referencia: 'parcial', autoAprovar: true, ofertas: [ofertaBase('a1', { mercadoIds: ['loja-a'] })] });
+    expect(parcial.json()).toMatchObject({ removidas: 0 });
+    expect(await publicas()).toHaveLength(4);
+
+    // completo só com a loja A: a2 some; "ab" continua na B; b1 (loja B, fora do pacote) não é tocada
+    const comp = await importar({ referencia: 'completo-a', completo: true, autoAprovar: true, ofertas: [ofertaBase('a1', { mercadoIds: ['loja-a'] })] });
+    expect(comp.json()).toMatchObject({ removidas: 1, recebidas: 1 }); // a2; "ab" só perde o vínculo com A
+    const apos = await publicas();
+    expect(apos.map((o) => o.id)).toEqual(['a1', 'ab', 'b1']);
+    expect(apos.find((o) => o.id === 'ab')?.mercadoIds).toEqual(['loja-b']);
+    // vencida não é mexida (continua guardada para o aviso "preço desatualizado")
+    expect(Number((await db.query<{ n: number | string }>("SELECT COUNT(*) AS n FROM ofertas_catalogo_lojas WHERE oferta_id = 'velha'"))[0]!.n)).toBe(1);
+    const [a2] = await db.query<{ removida_em: string | null; status: string }>("SELECT removida_em, status FROM ofertas_catalogo WHERE id = 'a2'");
+    expect(a2!.removida_em).not.toBeNull();
+    expect(a2!.status).toBe('aprovada');
+    const coletas = (await app.inject({ method: 'GET', url: '/api/admin/coletas', headers: H })).json().itens;
+    expect(coletas[0]).toMatchObject({ referencia: 'completo-a', removidas: 1 });
+    expect((await app.inject({ method: 'GET', url: '/api/v2/meta' })).json()).toMatchObject({ ofertasUnicas: 3 });
+    const admin = (await app.inject({ method: 'GET', url: '/api/admin/ofertas?removida=sim', headers: H })).json();
+    expect(admin.itens.map((i: { id: string }) => i.id)).toEqual(['a2']);
+    expect(admin.itens[0].removidaEm).toBeTruthy();
+
+    // reaparece num pacote seguinte: volta, com histórico preservado
+    await importar({ referencia: 'volta', autoAprovar: true, ofertas: [ofertaBase('a2', { mercadoIds: ['loja-a'], nome: 'A dois' })] });
+    expect((await publicas()).map((o) => o.id)).toEqual(['a1', 'a2', 'ab', 'b1']);
+    const [volta] = await db.query<{ removida_em: string | null }>("SELECT removida_em FROM ofertas_catalogo WHERE id = 'a2'");
+    expect(volta!.removida_em).toBeNull();
+  });
+
+  it('importações simultâneas não se atropelam: uma espera a outra', async () => {
+    const pacote = (ref: string) => ({ referencia: ref, autoAprovar: true, ofertas: Array.from({ length: 300 }, (_, i) => ofertaBase(`conc-${i}`, { nome: `Conc ${i}` })) });
+    const [r1, r2, r3] = await Promise.all([importar(pacote('c1')), importar(pacote('c2')), importar(pacote('c3'))]);
+    for (const r of [r1, r2, r3]) expect([200, 423]).toContain(r.statusCode);
+    expect([r1, r2, r3].filter((r) => r.statusCode === 200).length).toBeGreaterThanOrEqual(1);
+    for (const r of [r1, r2, r3]) if (r.statusCode === 423) expect(r.json().codigo).toBe('IMPORTACAO_EM_ANDAMENTO');
+    expect((await app.inject({ method: 'GET', url: '/api/v2/meta' })).statusCode).toBe(200);
+  });
+
+  it('423 limpo quando outro processo segura o lock do banco', async () => {
+    await db.comTrava('odb_importar', async () => {
+      const r = await importar({ referencia: 'bloqueada', ofertas: [ofertaBase('x1')] });
+      expect(r.statusCode).toBe(423);
+      expect(r.json()).toEqual({ erro: 'Já existe uma importação em andamento. Tente de novo em instantes.', codigo: 'IMPORTACAO_EM_ANDAMENTO' });
+      // leitura continua respondendo enquanto isso
+      expect((await app.inject({ method: 'GET', url: '/api/v2/meta' })).statusCode).toBe(200);
+    });
+    expect((await importar({ referencia: 'liberada', ofertas: [ofertaBase('x1')] })).statusCode).toBe(200);
+    expect(Number((await db.query<{ n: number | string }>("SELECT COUNT(*) AS n FROM coletas WHERE referencia = 'bloqueada'"))[0]!.n)).toBe(0);
+  });
+});

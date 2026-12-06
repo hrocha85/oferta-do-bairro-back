@@ -29,7 +29,7 @@ já verificados ou cadastrados à mão.
 
 | Rota | Descrição |
 |---|---|
-| `GET /health` | healthcheck |
+| `GET /health` | healthcheck: com MySQL roda `SELECT 1` e devolve `{ status, banco, bancoOk, bancoMs }` (503 `status: "erro"` se o banco não responde em 3 s) |
 | `GET /api/catalogo` | mesmo formato do `Catalogo` do front (troca direta do mock) |
 | `GET /api/ofertas` | busca + filtros + ordenação + paginação |
 | `GET /api/ofertas/:id` | detalhe da oferta (com mercado e economia) |
@@ -191,11 +191,18 @@ Endpoints (com `x-api-key` = `API_KEY`):
 - `POST /api/admin/importar` — pacote da coleta: `{ referencia, origem?, descricao?, coletadoEm?, autoAprovar?, lojas?: [lojas.json], ofertas: [ofertas.json] }`.
   Idempotente (reenviar não duplica). Ofertas novas entram `pendente` (ou `aprovada` com `autoAprovar`); as existentes têm preço/validade atualizados e
   **mantêm o status**. Ofertas sem nenhuma loja conhecida vêm em `ignoradas`. Tudo numa transação.
-- `GET /api/admin/ofertas?status=&q=&lojaId=&limit=&offset=` — fila de aprovação, com contagem por status.
+  **Uma importação por vez** (fila no processo + `GET_LOCK('odb_importar')`): quem não consegue a vez em alguns segundos recebe `423 IMPORTACAO_EM_ANDAMENTO`
+  e pode tentar de novo (nada foi gravado). Com `completo: true` o pacote é a foto completa das lojas que ele traz: ofertas **vigentes** dessas lojas que
+  não vieram saem da leitura pública (`removida_em`, migration 009; a linha e o histórico de preço ficam) e voltam sozinhas se reaparecerem. Lojas sem nenhuma
+  oferta no pacote e ofertas vencidas não são tocadas. A resposta traz `removidas`.
+- `GET /api/admin/ofertas?status=&q=&lojaId=&removida=sim|nao&limit=&offset=` — fila de aprovação, com contagem por status.
 - `POST /api/admin/ofertas/status` — `{ ids: [...], status: aprovada|rejeitada|pendente, motivo?, por? }`.
 - `GET /api/admin/coletas` — log dos últimos pacotes.
 Públicos (só ofertas **aprovadas e vigentes**, mesmo formato de `public/dados`): `GET /api/v2/ofertas`, `/api/v2/lojas`, `/api/v2/meta`.
 Sem MySQL essas rotas respondem `503 SEM_BANCO`.
+
+**Erros 500** vão para `tmp/api-error.log` (pasta do app; `ERROR_LOG_FILE` troca o caminho): uma linha JSON por erro com data (UTC), método, rota (sem query string),
+mensagem e stack, sem senhas/chaves; passa de 1 MB e vira `api-error.log.1`.
 
 ### Login, dados do usuário e comunidade (só MySQL) — migration `004_usuarios_dados`
 

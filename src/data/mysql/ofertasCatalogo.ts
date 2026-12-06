@@ -1,5 +1,7 @@
+import { ErroApi } from '../../domain/erros.js';
 import { norm } from '../../domain/texto.js';
-import type { DbMy } from './conexao.js';
+import { hojeEmSantos } from '../../domain/vigencia.js';
+import { TravaOcupada, type DbMy } from './conexao.js';
 
 export type StatusOferta = 'pendente' | 'aprovada' | 'rejeitada';
 export const STATUS_OFERTA: readonly StatusOferta[] = ['pendente', 'aprovada', 'rejeitada'];
@@ -33,16 +35,21 @@ export interface Pacote {
   referencia: string; origem?: string | undefined; descricao?: string | undefined; coletadoEm?: string | undefined;
   /** ofertas NOVAS entram já aprovadas (uso: importar o que já está no ar). Padrão: pendente. */
   autoAprovar?: boolean | undefined;
+  /**
+   * O pacote é a foto completa das lojas que ele traz ofertas: ofertas vigentes dessas lojas que NÃO vieram
+   * saem da leitura pública (`removida_em`) e voltam sozinhas se reaparecerem. Lojas sem nenhuma oferta no pacote não são tocadas.
+   */
+  completo?: boolean | undefined;
   lojas?: LojaPacote[] | undefined;
   ofertas: OfertaPacote[];
 }
 
 export interface ResumoImportacao {
   coletaId: number; lojas: number; recebidas: number; novas: number; atualizadas: number; semMudanca: number;
-  ignoradas: Array<{ id: string; motivo: string }>; aprovadasAuto: number; precoMudou: number;
+  ignoradas: Array<{ id: string; motivo: string }>; aprovadasAuto: number; precoMudou: number; removidas: number;
 }
 
-export interface FiltroAdmin { vigencia?: 'vigentes' | 'vencidas' | undefined; hoje?: string | undefined; status?: StatusOferta | undefined; q?: string | undefined; lojaId?: string | undefined; limit: number; offset: number }
+export interface FiltroAdmin { vigencia?: 'vigentes' | 'vencidas' | undefined; hoje?: string | undefined; status?: StatusOferta | undefined; q?: string | undefined; lojaId?: string | undefined; removida?: 'sim' | 'nao' | undefined; limit: number; offset: number }
 
 type Linha = Record<string, unknown>;
 const LOTE = 200;
@@ -61,10 +68,54 @@ const ddmm = (iso: string | null | undefined) => (iso && /^\d{4}-(\d{2})-(\d{2})
 const nulo = <T>(v: T | null | undefined) => (v === undefined ? null : v);
 
 /** A fonte da verdade das ofertas: importação da coleta, moderação (pendente/aprovada/rejeitada) e leitura pública. */
-export class OfertasCatalogoMysql {
-  constructor(private readonly db: DbMy) {}
+export interface OpcoesOfertasCatalogo {
+  /** quanto uma importação espera outra terminar (neste processo) antes de responder 423. Padrão 8 s. */
+  esperaFilaMs?: number;
+  /** quanto espera o lock do banco (outro processo do Passenger) antes de responder 423. Padrão 5 s. */
+  esperaTravaSegundos?: number;
+}
 
+export class OfertasCatalogoMysql {
+  private fila: Promise<void> = Promise.resolve();
+  private readonly esperaFilaMs: number;
+  private readonly esperaTravaSegundos: number;
+
+  constructor(private readonly db: DbMy, opcoes: OpcoesOfertasCatalogo = {}) {
+    this.esperaFilaMs = opcoes.esperaFilaMs ?? 8000;
+    this.esperaTravaSegundos = opcoes.esperaTravaSegundos ?? 5;
+  }
+
+  /**
+   * Uma importação por vez: fila neste processo + GET_LOCK entre processos. Duas coletas ao mesmo tempo (ou uma nova tentativa
+   * enquanto a anterior ainda roda) travavam as mesmas linhas em ordem diferente e esgotavam o pool de conexões (leituras davam 500).
+   * Quem não consegue a vez dentro da espera recebe 423, sem ter aberto transação.
+   */
   async importar(p: Pacote, agora: Date): Promise<ResumoImportacao> {
+    const ocupado = () => new ErroApi(423, 'IMPORTACAO_EM_ANDAMENTO', 'Já existe uma importação em andamento. Tente de novo em instantes.');
+    let liberar!: () => void;
+    const minhaVez = new Promise<void>((r) => { liberar = r; });
+    const anterior = this.fila;
+    this.fila = anterior.then(() => minhaVez);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const chegou = await Promise.race([
+        anterior.then(() => true),
+        new Promise<false>((r) => { timer = setTimeout(() => r(false), this.esperaFilaMs); }),
+      ]);
+      if (!chegou) throw ocupado();
+      try {
+        return await this.db.comTrava('odb_importar', () => this.importarSemTrava(p, agora), this.esperaTravaSegundos);
+      } catch (e) {
+        if (e instanceof TravaOcupada) throw ocupado();
+        throw e;
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+      liberar();
+    }
+  }
+
+  private async importarSemTrava(p: Pacote, agora: Date): Promise<ResumoImportacao> {
     return this.db.transacao(async (tx) => {
       const coletadoPacote = p.coletadoEm ? new Date(p.coletadoEm) : agora;
       const lojas = p.lojas ?? [];
@@ -171,7 +222,7 @@ export class OfertasCatalogoMysql {
              preco_clube = VALUES(preco_clube), exige_clube = VALUES(exige_clube), cashback_clube = VALUES(cashback_clube), loja_online = VALUES(loja_online),
              foto = VALUES(foto),
              foto_url = VALUES(foto_url), imagem_loja_url = VALUES(imagem_loja_url),
-             coletado_em = VALUES(coletado_em), coleta_id = VALUES(coleta_id), atualizado_em = CURRENT_TIMESTAMP(3)`,
+             coletado_em = VALUES(coletado_em), coleta_id = VALUES(coleta_id), removida_em = NULL, atualizado_em = CURRENT_TIMESTAMP(3)`,
           [grupo.map(({ o }) => [
             o.id, produtoPorChave.get(chaves.get(o.id)!) ?? null, o.nome, nulo(o.marca), nulo(o.unidade), o.categoria, o.preco,
             nulo(o.precoDe), nulo(o.mediaBairro), nulo(o.precoApp), o.fonte, nulo(o.fonteUrl), nulo(o.origem),
@@ -194,11 +245,40 @@ export class OfertasCatalogoMysql {
         await tx.run('INSERT INTO ofertas_catalogo_precos (oferta_id, preco, preco_de, coletado_em, coleta_id) VALUES ?', [grupo]);
       }
 
+      // 6) pacote completo: o que as lojas do pacote deixaram de publicar sai da leitura pública (e volta se reaparecer)
+      let removidas = 0;
+      if (p.completo) {
+        const escopo = [...new Set(validas.flatMap((v) => v.lojas))];
+        const presentes = new Set(validas.map((v) => v.o.id));
+        const hoje = hojeEmSantos(agora);
+        const ausentes = new Set<string>();
+        for (const grupo of pedacos(escopo)) {
+          for (const r of await tx.query<{ oferta_id: string }>(
+            `SELECT DISTINCT l.oferta_id FROM ofertas_catalogo_lojas l JOIN ofertas_catalogo o ON o.id = l.oferta_id
+             WHERE l.loja_id IN (${marcas(grupo.length)}) AND o.removida_em IS NULL AND (o.validade_fim IS NULL OR o.validade_fim >= ?)`,
+            [...grupo, hoje],
+          )) if (!presentes.has(r.oferta_id)) ausentes.add(r.oferta_id);
+        }
+        for (const ids of pedacos([...ausentes])) {
+          for (const lj of pedacos(escopo, 400)) {
+            await tx.run(`DELETE FROM ofertas_catalogo_lojas WHERE oferta_id IN (${marcas(ids.length)}) AND loja_id IN (${marcas(lj.length)})`, [...ids, ...lj]);
+          }
+          // só some de vez quando não sobrou nenhuma loja (oferta que ainda vale em loja fora do pacote continua)
+          const r = await tx.run(
+            `UPDATE ofertas_catalogo o SET removida_em = ?, atualizado_em = CURRENT_TIMESTAMP(3)
+             WHERE o.id IN (${marcas(ids.length)}) AND o.removida_em IS NULL
+               AND NOT EXISTS (SELECT 1 FROM ofertas_catalogo_lojas l WHERE l.oferta_id = o.id)`,
+            [agora, ...ids],
+          );
+          removidas += r.afetadas;
+        }
+      }
+
       await tx.run(
-        'UPDATE coletas SET novas = ?, atualizadas = ?, sem_mudanca = ?, ignoradas = ?, aprovadas_auto = ?, resumo = ? WHERE id = ?',
-        [novas, atualizadas, semMudanca, ignoradas.length, aprovadasAuto, JSON.stringify({ ignoradas: ignoradas.slice(0, 200), precoMudou }), cId],
+        'UPDATE coletas SET novas = ?, atualizadas = ?, sem_mudanca = ?, ignoradas = ?, aprovadas_auto = ?, removidas = ?, resumo = ? WHERE id = ?',
+        [novas, atualizadas, semMudanca, ignoradas.length, aprovadasAuto, removidas, JSON.stringify({ ignoradas: ignoradas.slice(0, 200), precoMudou, removidas }), cId],
       );
-      return { coletaId: cId, lojas: lojas.length, recebidas: p.ofertas.length, novas, atualizadas, semMudanca, ignoradas, aprovadasAuto, precoMudou };
+      return { coletaId: cId, lojas: lojas.length, recebidas: p.ofertas.length, novas, atualizadas, semMudanca, ignoradas, aprovadasAuto, precoMudou, removidas };
     });
   }
 
@@ -214,12 +294,13 @@ export class OfertasCatalogoMysql {
       params.push(f.hoje);
     }
     if (f.lojaId) { onde.push('EXISTS (SELECT 1 FROM ofertas_catalogo_lojas l WHERE l.oferta_id = o.id AND l.loja_id = ?)'); params.push(f.lojaId); }
+    if (f.removida) onde.push(f.removida === 'sim' ? 'o.removida_em IS NOT NULL' : 'o.removida_em IS NULL');
     const filtro = onde.length ? `WHERE ${onde.join(' AND ')}` : '';
     const [{ n }] = (await this.db.query<{ n: number | string }>(`SELECT COUNT(*) AS n FROM ofertas_catalogo o ${filtro}`, params)) as [{ n: number | string }];
     const itens = await this.db.query<Linha>(
       `SELECT o.id, o.nome, o.marca, o.unidade, o.categoria, o.preco, o.preco_de AS precoDe, o.fonte, o.fonte_url AS fonteUrl, o.origem,
          DATE_FORMAT(o.validade_inicio, '%Y-%m-%d') AS validadeInicio, DATE_FORMAT(o.validade_fim, '%Y-%m-%d') AS validadeFim,
-         o.confianca, o.observacao, o.campanha, o.preco_clube AS precoClube, o.exige_clube AS exigeClube, o.cashback_clube AS cashbackClube,
+         o.confianca, o.observacao, o.removida_em AS removidaEm, o.campanha, o.preco_clube AS precoClube, o.exige_clube AS exigeClube, o.cashback_clube AS cashbackClube,
          o.loja_online AS lojaOnline, o.status, o.motivo_rejeicao AS motivoRejeicao, o.revisado_por AS revisadoPor,
          o.revisado_em AS revisadoEm, o.primeira_vez_em AS primeiraVezEm, o.coletado_em AS coletadoEm, o.coleta_id AS coletaId
        FROM ofertas_catalogo o ${filtro} ORDER BY o.primeira_vez_em DESC, o.id LIMIT ? OFFSET ?`,
@@ -272,7 +353,7 @@ export class OfertasCatalogoMysql {
   async coletas(limit: number) {
     return this.db.query<Linha>(
       `SELECT id, referencia, origem, descricao, recebido_em AS recebidoEm, coletado_em AS coletadoEm, lojas_recebidas AS lojasRecebidas,
-         ofertas_recebidas AS ofertasRecebidas, novas, atualizadas, sem_mudanca AS semMudanca, ignoradas, aprovadas_auto AS aprovadasAuto
+         ofertas_recebidas AS ofertasRecebidas, novas, atualizadas, sem_mudanca AS semMudanca, ignoradas, aprovadas_auto AS aprovadasAuto, removidas
        FROM coletas ORDER BY id DESC LIMIT ?`,
       [limit],
     );
@@ -288,7 +369,7 @@ export class OfertasCatalogoMysql {
          confirmacoes_base AS confirmacoes, unidade, marca, observacao, campanha, preco_clube AS precoClube, exige_clube AS exigeClube,
          cashback_clube AS cashbackClube, loja_online AS lojaOnline, confianca, origem, foto_url AS fotoUrl, imagem_loja_url AS imagemLojaUrl,
          coletado_em AS coletadoEm, primeira_vez_em AS primeiraVezEm
-       FROM ofertas_catalogo WHERE status = 'aprovada' AND (validade_fim IS NULL OR validade_fim >= ?) ORDER BY id`,
+       FROM ofertas_catalogo WHERE status = 'aprovada' AND removida_em IS NULL AND (validade_fim IS NULL OR validade_fim >= ?) ORDER BY id`,
       [hoje],
     );
     const lojasPor = await this.lojasDasOfertas(rows.map((r) => String(r.id)));
@@ -332,7 +413,7 @@ export class OfertasCatalogoMysql {
   async meta(hoje: string) {
     const [u] = await this.db.query<{ atualizadoEm: string | null; ofertas: number | string; lojas: number | string }>(
       `SELECT (SELECT MAX(recebido_em) FROM coletas) AS atualizadoEm,
-         (SELECT COUNT(*) FROM ofertas_catalogo WHERE status = 'aprovada' AND (validade_fim IS NULL OR validade_fim >= ?)) AS ofertas,
+         (SELECT COUNT(*) FROM ofertas_catalogo WHERE status = 'aprovada' AND removida_em IS NULL AND (validade_fim IS NULL OR validade_fim >= ?)) AS ofertas,
          (SELECT COUNT(*) FROM mercados WHERE origem = 'cadastro' AND ativo = 1) AS lojas`,
       [hoje],
     );

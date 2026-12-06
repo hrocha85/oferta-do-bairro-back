@@ -62,10 +62,27 @@ export interface DependenciasApi {
   agora?: () => Date;
   /** onde os dados ficam (aparece em /health): memoria, postgres ou mysql */
   banco?: string;
+  /** `SELECT 1` no banco: se falhar (ou passar de 3 s), /health responde 503 */
+  pingBanco?: () => Promise<unknown>;
 }
 
-export async function registrarRotas(app: FastifyInstance, repo: CatalogoRepository, { resolvedorCep, agora = () => new Date(), banco = 'memoria' }: DependenciasApi) {
-  app.get('/health', async () => ({ status: 'ok', banco }));
+export async function registrarRotas(app: FastifyInstance, repo: CatalogoRepository, { resolvedorCep, agora = () => new Date(), banco = 'memoria', pingBanco }: DependenciasApi) {
+  /** Vivo + banco respondendo. Sem `pingBanco` (memória/testes) só informa o armazenamento. */
+  app.get('/health', async (_req, reply) => {
+    void reply.header('cache-control', 'no-store');
+    if (!pingBanco) return { status: 'ok', banco };
+    const t0 = Date.now();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([pingBanco(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), 3000); })]);
+      return { status: 'ok', banco, bancoOk: true, bancoMs: Date.now() - t0 };
+    } catch (e) {
+      app.log.error({ err: e }, 'health: banco não respondeu');
+      return reply.code(503).send({ status: 'erro', banco, bancoOk: false, bancoMs: Date.now() - t0 });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  });
 
   /** CEP → endereço + coordenada (só Santos/SP). Útil para o front mostrar "Gonzaga, Santos" e a precisão. */
   app.get<{ Params: { cep: string } }>('/api/cep/:cep', async (req) => resolvedorCep.resolver(req.params.cep));

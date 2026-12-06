@@ -23,6 +23,7 @@ import type { Mailer } from './services/email.js';
 import type { AdminMysql } from './data/mysql/admin.js';
 import { registrarRotasAdmin } from './routes/admin.js';
 import { criarGuardaAdmin } from './routes/autenticacao.js';
+import type { RegistroErros } from './services/registroErros.js';
 
 export interface AppOptions {
   repo?: CatalogoRepository;
@@ -64,14 +65,18 @@ export interface AppOptions {
   painelUrl?: string;
   fotoMaxBytes?: number;
   raioPertoM?: number;
+  /** grava os erros 500 (rota, data, stack) num arquivo */
+  registroErros?: RegistroErros;
+  /** `SELECT 1` no banco, para o /health (sem isso, /health só diz qual armazenamento está em uso) */
+  pingBanco?: () => Promise<unknown>;
 }
 
-export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo, usuarios, contas, mailer, appUrl, comunidade, verificarGoogle, sessoes, fotos, admin, painelUrl = 'https://ofertadobairro.upbase.com.br/admin', fotoMaxBytes, raioPertoM }: AppOptions = {}) {
+export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo, usuarios, contas, mailer, appUrl, comunidade, verificarGoogle, sessoes, fotos, admin, painelUrl = 'https://ofertadobairro.upbase.com.br/admin', fotoMaxBytes, raioPertoM, registroErros, pingBanco }: AppOptions = {}) {
   const app = Fastify({ logger, trustProxy });
 
   await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'] });
 
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err, req, reply) => {
     if (err instanceof ZodError) {
       return reply.code(400).send({ erro: 'Parâmetros inválidos', detalhes: err.issues.map((i) => ({ campo: i.path.join('.'), mensagem: i.message })) });
     }
@@ -80,11 +85,12 @@ export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = [
     }
     app.log.error(err);
     const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500) registroErros?.registrar({ metodo: req.method, rota: req.routeOptions?.url ?? '(sem rota)', status, erro: err, reqId: String(req.id) });
     return reply.code(status).send({ erro: status >= 500 ? 'Erro interno' : (err as Error).message });
   });
 
   const relogio = agora ?? (() => new Date());
-  await registrarRotas(app, repo, { resolvedorCep, agora: relogio, ...(banco ? { banco } : {}) });
+  await registrarRotas(app, repo, { resolvedorCep, agora: relogio, ...(banco ? { banco } : {}), ...(pingBanco ? { pingBanco } : {}) });
   await registrarRotasEscrita(app, repo, { apiKey, agora: relogio });
   const auth = criarAutenticador(sessoes, usuarios);
   const agoraMs = () => relogio().getTime();

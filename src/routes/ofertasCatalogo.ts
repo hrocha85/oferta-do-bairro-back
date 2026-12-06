@@ -42,7 +42,7 @@ const oferta = z.object({
 
 const pacote = z.object({
   referencia: texto(100), origem: z.string().max(60).optional(), descricao: z.string().max(2000).optional(),
-  coletadoEm: momento.optional(), autoAprovar: z.boolean().optional(),
+  coletadoEm: momento.optional(), autoAprovar: z.boolean().optional(), completo: z.boolean().optional(),
   lojas: z.array(loja).max(2000).optional(), ofertas: z.array(oferta).max(20_000),
 });
 
@@ -50,6 +50,7 @@ const listaQuery = z.object({
   status: z.enum(['pendente', 'aprovada', 'rejeitada']).optional(),
   q: z.string().trim().max(100).optional(), lojaId: z.string().trim().max(120).optional(),
   vigencia: z.enum(['vigentes', 'vencidas']).optional(),
+  removida: z.enum(['sim', 'nao']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0),
 });
 

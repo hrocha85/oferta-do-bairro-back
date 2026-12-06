@@ -25,7 +25,7 @@ export class AdminMysql {
         (SELECT COUNT(*) FROM usuarios WHERE criado_em >= UTC_TIMESTAMP() - INTERVAL 7 DAY) AS usuarios7d,
         (SELECT COUNT(*) FROM usuarios WHERE bloqueado = 1) AS bloqueados,
         (SELECT COUNT(*) FROM ofertas_catalogo) AS ofertasTotal,
-        (SELECT COUNT(*) FROM ofertas_catalogo WHERE status = 'aprovada' AND (validade_fim IS NULL OR validade_fim >= ?)) AS ofertasVigentes,
+        (SELECT COUNT(*) FROM ofertas_catalogo WHERE status = 'aprovada' AND removida_em IS NULL AND (validade_fim IS NULL OR validade_fim >= ?)) AS ofertasVigentes,
         (SELECT COUNT(*) FROM ofertas_catalogo WHERE status = 'pendente') AS ofertasPendentes,
         (SELECT COUNT(*) FROM ofertas_catalogo WHERE status = 'rejeitada') AS ofertasRejeitadas,
         (SELECT COUNT(*) FROM mercados WHERE origem = 'cadastro' AND ficticio = 0) AS lojasTotal,
@@ -195,14 +195,14 @@ export class AdminMysql {
     const [t] = await this.db.query<Linha>('SELECT COUNT(*) AS q, COALESCE(SUM(ofertas_recebidas),0) AS ofertas, COALESCE(SUM(novas),0) AS novas, MAX(recebido_em) AS ultima FROM coletas');
     const rows = await this.db.query<Linha>(
       `SELECT id, referencia, origem, descricao, recebido_em AS recebidoEm, coletado_em AS coletadoEm, lojas_recebidas AS lojasRecebidas, ofertas_recebidas AS ofertasRecebidas,
-         novas, atualizadas, sem_mudanca AS semMudanca, ignoradas, aprovadas_auto AS aprovadasAuto,
+         novas, atualizadas, sem_mudanca AS semMudanca, ignoradas, aprovadas_auto AS aprovadasAuto, removidas,
          (SELECT COUNT(*) FROM ofertas_catalogo o WHERE o.coleta_id = coletas.id) AS ofertasNaColeta
        FROM coletas ORDER BY id DESC LIMIT ? OFFSET ?`, [limite, deslocamento]);
     return {
       total: n(t?.q), ofertasRecebidas: n(t?.ofertas), ofertasNovas: n(t?.novas), ultima: t?.ultima ? iso(String(t.ultima)) : null,
       itens: rows.map((r) => ({ ...r, id: n(r.id), recebidoEm: iso(String(r.recebidoEm)), coletadoEm: r.coletadoEm ? iso(String(r.coletadoEm)) : null,
         lojasRecebidas: n(r.lojasRecebidas), ofertasRecebidas: n(r.ofertasRecebidas), novas: n(r.novas), atualizadas: n(r.atualizadas), semMudanca: n(r.semMudanca),
-        ignoradas: n(r.ignoradas), aprovadasAuto: n(r.aprovadasAuto), ofertasNaColeta: n(r.ofertasNaColeta) })),
+        ignoradas: n(r.ignoradas), aprovadasAuto: n(r.aprovadasAuto), removidas: n(r.removidas), ofertasNaColeta: n(r.ofertasNaColeta) })),
     };
   }
 

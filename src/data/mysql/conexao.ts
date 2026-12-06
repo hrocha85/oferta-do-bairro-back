@@ -12,8 +12,13 @@ export interface DbMy {
   /** roda `fn` numa transação (COMMIT se resolver, ROLLBACK se lançar); `tx` usa uma conexão só */
   transacao<T>(fn: (tx: DbMy) => Promise<T>): Promise<T>;
   /** roda `fn` segurando um lock de nome (vários processos do Passenger podem iniciar juntos) */
-  comTrava<T>(nome: string, fn: () => Promise<T>): Promise<T>;
+  comTrava<T>(nome: string, fn: () => Promise<T>, esperaSegundos?: number): Promise<T>;
   fechar(): Promise<void>;
+}
+
+/** Outro processo/requisição já segura o lock pedido (GET_LOCK devolveu 0 dentro da espera). */
+export class TravaOcupada extends Error {
+  constructor(readonly nome: string) { super(`não consegui o lock "${nome}" do banco`); }
 }
 
 export const ehUrlMysql = (url: string | undefined): url is string => /^mysql(2)?:\/\//i.test(url ?? '');
@@ -55,11 +60,11 @@ class Db implements DbMy {
     await this.pool.query(sql);
   }
 
-  async comTrava<T>(nome: string, fn: () => Promise<T>) {
+  async comTrava<T>(nome: string, fn: () => Promise<T>, esperaSegundos = 60) {
     const c: PoolConnection = await this.pool.getConnection();
     try {
-      const [rows] = await c.query('SELECT GET_LOCK(?, 60) AS ok', [nome]);
-      if (Number((rows as Array<{ ok: number | string | null }>)[0]?.ok) !== 1) throw new Error(`não consegui o lock "${nome}" do banco`);
+      const [rows] = await c.query('SELECT GET_LOCK(?, ?) AS ok', [nome, esperaSegundos]);
+      if (Number((rows as Array<{ ok: number | string | null }>)[0]?.ok) !== 1) throw new TravaOcupada(nome);
       try { return await fn(); } finally { await c.query('SELECT RELEASE_LOCK(?)', [nome]); }
     } finally {
       c.release();
@@ -98,7 +103,7 @@ class DbTransacao implements DbMy {
   }
   async exec(sql: string) { await this.c.query(sql); }
   transacao<T>(fn: (tx: DbMy) => Promise<T>): Promise<T> { return fn(this); }
-  comTrava<T>(_nome: string, fn: () => Promise<T>) { return fn(); }
+  comTrava<T>(_nome: string, fn: () => Promise<T>, _esperaSegundos?: number) { return fn(); }
   async fechar() { /* a conexão volta ao pool no fim da transação */ }
 }
 
