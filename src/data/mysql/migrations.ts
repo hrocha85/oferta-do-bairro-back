@@ -421,6 +421,14 @@ export const MIGRATIONS_MYSQL: ReadonlyArray<{ id: string; sql: readonly string[
       'ALTER TABLE ofertas_catalogo ADD COLUMN loja_online TINYINT(1) NOT NULL DEFAULT 0',
     ],
   },
+  {
+    id: '009_ofertas_removidas',
+    sql: [
+      // oferta que sumiu da última coleta completa da loja: sai da leitura pública, mas a linha (e o histórico de preço) fica
+      'ALTER TABLE ofertas_catalogo ADD COLUMN removida_em DATETIME(3) NULL',
+      'ALTER TABLE coletas ADD COLUMN removidas INT NOT NULL DEFAULT 0',
+    ],
+  },
 ];
 
 /** Aplica as migrations pendentes, em ordem, com lock (seguro se dois processos iniciarem juntos). */

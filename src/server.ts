@@ -17,6 +17,7 @@ import { ContasMysql } from './data/mysql/contas.js';
 import { criarMailer, REMETENTE_PADRAO } from './services/email.js';
 import { AdminMysql } from './data/mysql/admin.js';
 import { ArmazemFotos } from './services/armazemFotos.js';
+import { criarRegistroErros } from './services/registroErros.js';
 import { criarSessoes, criarVerificadorGoogle, GOOGLE_CLIENT_ID_PADRAO } from './services/auth.js';
 
 const port = Number(process.env.PORT ?? 3333);
@@ -40,6 +41,7 @@ let contas: ContasMysql | undefined;
 let comunidade: ComunidadeMysql | undefined;
 let admin: AdminMysql | undefined;
 let fecharBanco: (() => Promise<void>) | undefined;
+let pingBanco: (() => Promise<unknown>) | undefined;
 const databaseUrl = process.env.DATABASE_URL;
 // Login: e-mails que entram como admin e client ids OAuth aceitos (audiência do ID token do Google)
 const adminEmails = (process.env.ADMIN_EMAILS ?? 'hrocha85@gmail.com').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -63,6 +65,7 @@ if (ehUrlMysql(databaseUrl)) {
   comunidade = new ComunidadeMysql(db);
   admin = new AdminMysql(db);
   fecharBanco = () => db.fechar();
+  pingBanco = () => db.query('SELECT 1');
 } else if (databaseUrl) {
   const db = conectar(databaseUrl);
   const aplicadas = await migrar(db);
@@ -79,7 +82,9 @@ if (ehUrlMysql(databaseUrl)) {
 const mailer = criarMailer({ smtpUrl: process.env.SMTP_URL, remetente: process.env.EMAIL_REMETENTE ?? REMETENTE_PADRAO, sendmail: process.env.SENDMAIL_PATH });
 console.log(mailer ? `e-mail de saída: ${mailer.descricao}` : 'e-mail de saída desligado (sem SMTP_URL nem sendmail): cadastros não recebem link.');
 const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, banco, ofertasCatalogo, trustProxy: process.env.TRUST_PROXY === '1',
-  usuarios, contas, mailer, appUrl: process.env.APP_URL, comunidade, admin, sessoes, fotos, ...(process.env.PAINEL_URL ? { painelUrl: process.env.PAINEL_URL } : {}), verificarGoogle: criarVerificadorGoogle(googleClientIds),
+  usuarios, contas, mailer, appUrl: process.env.APP_URL, comunidade, admin, sessoes, fotos, ...(pingBanco ? { pingBanco } : {}),
+  // erros 500 (rota, data, stack) ficam em tmp/api-error.log dentro da pasta do app (o Passenger roda com ela como cwd); gira em 1 MB
+  registroErros: criarRegistroErros({ arquivo: process.env.ERROR_LOG_FILE ?? 'tmp/api-error.log' }), ...(process.env.PAINEL_URL ? { painelUrl: process.env.PAINEL_URL } : {}), verificarGoogle: criarVerificadorGoogle(googleClientIds),
   ...(process.env.FOTO_MAX_BYTES ? { fotoMaxBytes: Number(process.env.FOTO_MAX_BYTES) } : {}),
   ...(process.env.PERTO_RAIO_M ? { raioPertoM: Number(process.env.PERTO_RAIO_M) } : {}),
 });
