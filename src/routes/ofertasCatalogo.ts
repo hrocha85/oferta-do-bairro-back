@@ -55,13 +55,15 @@ export interface DependenciasOfertasCatalogo {
   repo: OfertasCatalogoMysql | undefined;
   apiKey: string | undefined;
   agora: () => Date;
+  /** aceita também `Authorization: Bearer <sessão>` de um usuário admin (painel no site) */
+  adminPorSessao?: ((req: FastifyRequest) => Promise<boolean>) | undefined;
 }
 
 /**
  * Fonte da verdade das ofertas (MySQL): importação do pacote da coleta, moderação e leitura pública.
  * `/api/admin/*` exige o header `x-api-key`; `/api/v2/*` é público e só devolve ofertas aprovadas e vigentes.
  */
-export async function registrarRotasOfertasCatalogo(app: FastifyInstance, { repo, apiKey, agora }: DependenciasOfertasCatalogo) {
+export async function registrarRotasOfertasCatalogo(app: FastifyInstance, { repo, apiKey, agora, adminPorSessao }: DependenciasOfertasCatalogo) {
   const chave = apiKey ? sha(apiKey) : undefined;
   const exigirChave = (req: FastifyRequest) => {
     if (!chave) throw escritaDesabilitada();
@@ -71,7 +73,10 @@ export async function registrarRotasOfertasCatalogo(app: FastifyInstance, { repo
   const banco = () => repo ?? (() => { throw indisponivel(); })();
 
   await app.register(async (admin) => {
-    admin.addHook('onRequest', async (req) => { exigirChave(req); });
+    admin.addHook('onRequest', async (req) => {
+      if (req.headers['x-api-key'] === undefined && adminPorSessao && (await adminPorSessao(req))) return;
+      exigirChave(req);
+    });
 
     /** A rotina de coleta manda o pacote do dia aqui. Idempotente: reenviar o mesmo pacote não duplica nada. */
     admin.post('/api/admin/importar', { bodyLimit: 25 * 1024 * 1024 }, async (req) => {

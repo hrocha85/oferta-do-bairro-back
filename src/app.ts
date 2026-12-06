@@ -10,6 +10,13 @@ import type { OfertasCatalogoMysql } from './data/mysql/ofertasCatalogo.js';
 import { registrarRotasOfertasCatalogo } from './routes/ofertasCatalogo.js';
 import { registrarRotasJoinhas, type OpcoesJoinhas } from './routes/joinhas.js';
 import { criarResolvedorCep, type ResolvedorCep } from './services/cep.js';
+import type { ComunidadeMysql } from './data/mysql/comunidade.js';
+import type { UsuariosMysql } from './data/mysql/usuarios.js';
+import type { ArmazemFotos } from './services/armazemFotos.js';
+import type { Sessoes, VerificadorGoogle } from './services/auth.js';
+import { criarAutenticador } from './routes/autenticacao.js';
+import { criarServicoComunidade, registrarRotasComunidade } from './routes/comunidade.js';
+import { registrarRotasUsuarios } from './routes/usuarios.js';
 
 export interface AppOptions {
   repo?: CatalogoRepository;
@@ -29,12 +36,24 @@ export interface AppOptions {
   trustProxy?: boolean;
   /** rótulo do armazenamento, mostrado em /health */
   banco?: string;
+  /** login e dados do usuário (só com MySQL) */
+  usuarios?: UsuariosMysql;
+  /** postagens, fotos e pedidos (só com MySQL) */
+  comunidade?: ComunidadeMysql;
+  /** valida o ID token do Google (troque nos testes) */
+  verificarGoogle?: VerificadorGoogle;
+  /** sessões do app (JWT_SECRET); sem elas o login responde 503 */
+  sessoes?: Sessoes;
+  /** pasta das fotos enviadas; sem ela o envio de fotos responde 503 */
+  fotos?: ArmazemFotos;
+  fotoMaxBytes?: number;
+  raioPertoM?: number;
 }
 
-export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo }: AppOptions = {}) {
+export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo, usuarios, comunidade, verificarGoogle, sessoes, fotos, fotoMaxBytes, raioPertoM }: AppOptions = {}) {
   const app = Fastify({ logger, trustProxy });
 
-  await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] });
+  await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'] });
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) {
@@ -51,7 +70,20 @@ export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = [
   const relogio = agora ?? (() => new Date());
   await registrarRotas(app, repo, { resolvedorCep, agora: relogio, ...(banco ? { banco } : {}) });
   await registrarRotasEscrita(app, repo, { apiKey, agora: relogio });
-  await registrarRotasJoinhas(app, joinhas, { agora: () => relogio().getTime(), ...limitesJoinha });
-  await registrarRotasOfertasCatalogo(app, { repo: ofertasCatalogo, apiKey, agora: relogio });
+  const auth = criarAutenticador(sessoes, usuarios);
+  const agoraMs = () => relogio().getTime();
+  await registrarRotasJoinhas(app, joinhas, {
+    agora: agoraMs,
+    // token vencido não impede o joinha anônimo
+    usuarioDe: (req) => auth.opcional(req).catch(() => undefined),
+    ...(comunidade ? { geoMercado: (id: string) => comunidade.geoMercado(id) } : {}),
+    ...(raioPertoM ? { raioPertoM } : {}),
+    ...limitesJoinha,
+  });
+  await registrarRotasOfertasCatalogo(app, { repo: ofertasCatalogo, apiKey, agora: relogio, adminPorSessao: (req) => auth.ehAdmin(req) });
+  const depsComunidade = { comunidade, fotos, auth, apiKey, agora: agoraMs, ...(fotoMaxBytes ? { fotoMaxBytes } : {}), ...(raioPertoM ? { raioPertoM } : {}) };
+  const servico = criarServicoComunidade(depsComunidade);
+  await registrarRotasUsuarios(app, { usuarios, comunidade, verificarGoogle, sessoes, auth, agora: agoraMs, ...(comunidade ? { criarPostagem: servico.criarPostagem } : {}) });
+  await registrarRotasComunidade(app, depsComunidade);
   return app;
 }

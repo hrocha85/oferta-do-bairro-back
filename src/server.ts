@@ -11,6 +11,10 @@ import { semearSeVazio } from './data/mysql/seed.js';
 import { CatalogoPostgres } from './data/postgres.js';
 import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js';
 import { CacheCepMemoria, criarResolvedorCep } from './services/cep.js';
+import { ComunidadeMysql } from './data/mysql/comunidade.js';
+import { UsuariosMysql } from './data/mysql/usuarios.js';
+import { ArmazemFotos } from './services/armazemFotos.js';
+import { criarSessoes, criarVerificadorGoogle, GOOGLE_CLIENT_ID_PADRAO } from './services/auth.js';
 
 const port = Number(process.env.PORT ?? 3333);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -28,8 +32,16 @@ let repo: CatalogoRepository = new CatalogoEmMemoria();
 let joinhas: JoinhaRepository = new JoinhasEmMemoria();
 let banco = 'memoria';
 let ofertasCatalogo: OfertasCatalogoMysql | undefined;
+let usuarios: UsuariosMysql | undefined;
+let comunidade: ComunidadeMysql | undefined;
 let fecharBanco: (() => Promise<void>) | undefined;
 const databaseUrl = process.env.DATABASE_URL;
+// Login: e-mails que entram como admin e client ids OAuth aceitos (audiência do ID token do Google)
+const adminEmails = (process.env.ADMIN_EMAILS ?? 'hrocha85@gmail.com').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const googleClientIds = (process.env.GOOGLE_CLIENT_IDS ?? GOOGLE_CLIENT_ID_PADRAO).split(',').map((s) => s.trim()).filter(Boolean);
+const sessoes = process.env.JWT_SECRET ? criarSessoes(process.env.JWT_SECRET) : undefined;
+// fotos ficam fora do release (trocado a cada deploy)
+const fotos = new ArmazemFotos(process.env.UPLOADS_DIR ?? 'uploads');
 if (ehUrlMysql(databaseUrl)) {
   // MySQL/MariaDB (hospedagem compartilhada): migra e, na primeira vez, carrega o seed
   const db = conectarMysql(databaseUrl);
@@ -41,6 +53,8 @@ if (ehUrlMysql(databaseUrl)) {
   repo = new CatalogoMysql(db);
   joinhas = new JoinhasMysql(db);
   ofertasCatalogo = new OfertasCatalogoMysql(db);
+  usuarios = new UsuariosMysql(db, adminEmails);
+  comunidade = new ComunidadeMysql(db);
   fecharBanco = () => db.fechar();
 } else if (databaseUrl) {
   const db = conectar(databaseUrl);
@@ -54,7 +68,12 @@ if (ehUrlMysql(databaseUrl)) {
   console.warn('DATABASE_URL não definida: usando dados do seed em memória (escritas não são persistidas).');
 }
 
-const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, banco, ofertasCatalogo, trustProxy: process.env.TRUST_PROXY === '1' });
+const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, banco, ofertasCatalogo, trustProxy: process.env.TRUST_PROXY === '1',
+  usuarios, comunidade, sessoes, fotos, verificarGoogle: criarVerificadorGoogle(googleClientIds),
+  ...(process.env.FOTO_MAX_BYTES ? { fotoMaxBytes: Number(process.env.FOTO_MAX_BYTES) } : {}),
+  ...(process.env.PERTO_RAIO_M ? { raioPertoM: Number(process.env.PERTO_RAIO_M) } : {}),
+});
+if (!sessoes) console.warn('JWT_SECRET não definida: login (/api/auth/google) desabilitado.');
 if (!process.env.API_KEY) console.warn('API_KEY não definida: endpoints de escrita (POST/PATCH/DELETE) desabilitados.');
 app.addHook('onClose', async () => { await fecharBanco?.(); });
 // Atrás do Passenger (CloudLinux "Setup Node.js App"), quem escolhe o socket é ele.
