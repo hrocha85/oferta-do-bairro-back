@@ -17,6 +17,9 @@ import type { Sessoes, VerificadorGoogle } from './services/auth.js';
 import { criarAutenticador } from './routes/autenticacao.js';
 import { criarServicoComunidade, registrarRotasComunidade } from './routes/comunidade.js';
 import { registrarRotasUsuarios } from './routes/usuarios.js';
+import { registrarRotasContas } from './routes/contas.js';
+import type { ContasMysql } from './data/mysql/contas.js';
+import type { Mailer } from './services/email.js';
 import type { AdminMysql } from './data/mysql/admin.js';
 import { registrarRotasAdmin } from './routes/admin.js';
 import { criarGuardaAdmin } from './routes/autenticacao.js';
@@ -41,6 +44,12 @@ export interface AppOptions {
   banco?: string;
   /** login e dados do usuário (só com MySQL) */
   usuarios?: UsuariosMysql;
+  /** cadastro/login com e-mail e senha (precisa do banco MySQL e do JWT_SECRET) */
+  contas?: ContasMysql;
+  /** envio dos e-mails de confirmação e redefinição de senha; sem ele a conta é criada mas nenhum e-mail sai */
+  mailer?: Mailer;
+  /** endereço do site usado nos links dos e-mails */
+  appUrl?: string;
   /** postagens, fotos e pedidos (só com MySQL) */
   comunidade?: ComunidadeMysql;
   /** valida o ID token do Google (troque nos testes) */
@@ -57,7 +66,7 @@ export interface AppOptions {
   raioPertoM?: number;
 }
 
-export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo, usuarios, comunidade, verificarGoogle, sessoes, fotos, admin, painelUrl = 'https://ofertadobairro.upbase.com.br/admin', fotoMaxBytes, raioPertoM }: AppOptions = {}) {
+export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo, usuarios, contas, mailer, appUrl, comunidade, verificarGoogle, sessoes, fotos, admin, painelUrl = 'https://ofertadobairro.upbase.com.br/admin', fotoMaxBytes, raioPertoM }: AppOptions = {}) {
   const app = Fastify({ logger, trustProxy });
 
   await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'] });
@@ -99,6 +108,7 @@ export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = [
   const depsComunidade = { comunidade, fotos, auth, apiKey, agora: agoraMs, ...(fotoMaxBytes ? { fotoMaxBytes } : {}), ...(raioPertoM ? { raioPertoM } : {}) };
   const servico = criarServicoComunidade(depsComunidade);
   await registrarRotasUsuarios(app, { usuarios, comunidade, verificarGoogle, sessoes, auth, agora: agoraMs, ...(comunidade ? { criarPostagem: servico.criarPostagem } : {}) });
+  await registrarRotasContas(app, { contas, sessoes, auth, mailer, agora: agoraMs, ...(appUrl ? { appUrl } : {}) });
   await registrarRotasComunidade(app, depsComunidade);
   return app;
 }

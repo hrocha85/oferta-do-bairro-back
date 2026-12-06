@@ -14,6 +14,10 @@ export interface Usuario {
   sessaoVersao: number;
   bloqueado: boolean;
   criadoEm: string;
+  /** e-mail comprovado (Google, link de confirmação ou de redefinição de senha) */
+  emailVerificado: boolean;
+  /** a conta tem senha própria (login com e-mail) */
+  temSenha: boolean;
 }
 
 export interface ItemLista { id: string; texto: string; feito: boolean; quantidade?: number | null }
@@ -58,10 +62,11 @@ const CAMPO_MARCACAO: Record<TipoMarcacao, keyof EstadoRemoto & keyof EstadoLoca
   colaborador_seguido: 'colaboradoresSeguidos',
 };
 
-type LinhaUsuario = { id: string; email: string; nome: string | null; foto_url: string | null; nivel: string; pontos: number; sessao_versao: number; bloqueado: number | boolean; criado_em: string; dados: string | null };
+export type LinhaUsuario = { id: string; email: string; nome: string | null; foto_url: string | null; nivel: string; pontos: number; sessao_versao: number; bloqueado: number | boolean; criado_em: string; dados: string | null; senha_hash?: string | null; email_verificado_em?: string | null };
 
-const paraUsuario = (r: LinhaUsuario): Usuario => ({
+export const paraUsuario = (r: LinhaUsuario): Usuario => ({
   id: r.id, email: r.email, nome: r.nome, foto: r.foto_url, nivel: r.nivel, pontos: Number(r.pontos), sessaoVersao: Number(r.sessao_versao), bloqueado: r.bloqueado === true || Number(r.bloqueado) === 1, criadoEm: iso(r.criado_em),
+  emailVerificado: Boolean(r.email_verificado_em), temSenha: Boolean(r.senha_hash),
 });
 
 /** DATETIME(3) em UTC ("2026-12-05 10:00:00.000") para ISO. */
@@ -88,17 +93,22 @@ export class UsuariosMysql {
       const [atual] = await tx.query<LinhaUsuario>('SELECT * FROM usuarios WHERE google_sub = ? OR email = ? ORDER BY google_sub = ? DESC LIMIT 1 FOR UPDATE', [g.sub, g.email, g.sub]);
       const admin = this.adminEmails.includes(g.email);
       if (atual) {
+        // Conta criada com e-mail e senha e nunca confirmada: quem digitou a senha pode não ser o dono do e-mail.
+        // O Google comprova o e-mail, então a conta passa a ser dele e a senha antiga deixa de valer (e as sessões também).
+        const semConfirmar = !atual.email_verificado_em && !!atual.senha_hash;
         await tx.run(
           `UPDATE usuarios SET google_sub = ?, email = ?, nome = COALESCE(?, nome), foto_url = COALESCE(?, foto_url),
-             nivel = IF(?, 'admin', nivel), ultimo_login_em = CURRENT_TIMESTAMP(3) WHERE id = ?`,
-          [g.sub, g.email, g.nome, g.foto, admin ? 1 : 0, atual.id],
+             nivel = IF(?, 'admin', nivel), ultimo_login_em = CURRENT_TIMESTAMP(3),
+             senha_hash = IF(?, NULL, senha_hash), sessao_versao = sessao_versao + IF(?, 1, 0),
+             email_verificado_em = COALESCE(email_verificado_em, CURRENT_TIMESTAMP(3)) WHERE id = ?`,
+          [g.sub, g.email, g.nome, g.foto, admin ? 1 : 0, semConfirmar ? 1 : 0, semConfirmar ? 1 : 0, atual.id],
         );
         const [r] = await tx.query<LinhaUsuario>('SELECT * FROM usuarios WHERE id = ?', [atual.id]);
         return paraUsuario(r!);
       }
       const id = randomUUID();
       await tx.run(
-        'INSERT INTO usuarios (id, google_sub, email, nome, foto_url, nivel, ultimo_login_em) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))',
+        'INSERT INTO usuarios (id, google_sub, email, nome, foto_url, nivel, ultimo_login_em, email_verificado_em) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))',
         [id, g.sub, g.email, g.nome, g.foto, this.nivelInicial(g.email)],
       );
       const [r] = await tx.query<LinhaUsuario>('SELECT * FROM usuarios WHERE id = ?', [id]);

@@ -207,6 +207,24 @@ assinado com `JWT_SECRET` (secret `JWT_SECRET_ODB`, gravado no `.env` pelo deplo
 E-mails em `ADMIN_EMAILS` (padrão `hrocha85@gmail.com`) entram como `admin`. Sem `JWT_SECRET` o login responde 503.
 Token inválido/expirado => **401**. `POST /api/auth/sair-de-todos` invalida todos os tokens do usuário.
 
+**Login com e-mail e senha** (migration `006_login_email_senha`; mesma sessão/JWT do Google).
+
+| Rota | O que faz |
+|---|---|
+| `POST /api/auth/cadastro` `{nome, email, senha}` | cria a conta (senha ≥ 8, scrypt), manda e-mail de confirmação e devolve a sessão (`emailVerificado: false`). E-mail que já existe (inclusive do Google) => 409: nunca assume conta alheia |
+| `POST /api/auth/entrar` `{email, senha}` | sessão; erro genérico `401` (senha errada, e-mail inexistente ou conta só Google); limite por IP+e-mail (429) |
+| `GET/POST /api/auth/confirmar-email` `token` | confirma o e-mail (link vale 48 h, uso único; clique repetido não quebra) |
+| `POST /api/auth/reenviar-confirmacao` | (logado) novo e-mail de confirmação |
+| `POST /api/auth/esqueci-senha` `{email}` | sempre 200; manda link (1 h, uso único) se a conta existir. É também o jeito de quem só entrou pelo Google criar uma senha |
+| `POST /api/auth/redefinir-senha` `{token, senha}` | define a senha, confirma o e-mail e derruba as sessões antigas; devolve a sessão nova |
+| `POST /api/auth/trocar-senha` `{senhaAtual, senhaNova}` | (logado) troca a senha; outras sessões caem, a atual recebe token novo |
+
+`usuario` ganhou `emailVerificado` e `temSenha`. Só o hash SHA-256 dos tokens fica no banco (`usuario_tokens`). Admin: o e-mail de
+`ADMIN_EMAILS` só vira admin com e-mail comprovado (Google ou link). Se o dono entra pelo Google numa conta criada com senha e nunca
+confirmada, a senha é apagada e as sessões caem (evita pré-sequestro).
+**E-mail de saída:** `SMTP_URL` (ex. `smtps://usuario:senha@servidor:465`) se definida; senão o `sendmail` da hospedagem (`/usr/sbin/sendmail`,
+ou `SENDMAIL_PATH`). `EMAIL_REMETENTE` (padrão `Ofertas do Bairro <ofertadobairro@upbase.com.br>`), `APP_URL` (padrão `https://ofertadobairro.upbase.com.br`, base dos links).
+
 | Tabela | O que guarda |
 |---|---|
 | `usuarios` | conta (Google), nível (`cadastrado`/`colaborador`/`moderador`/`lojista`/`admin`), pontos, preferências (`dados` JSON: bairro, onboarding, visão da lista, perfil...) |

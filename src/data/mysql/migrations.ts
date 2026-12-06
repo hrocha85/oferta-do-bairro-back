@@ -382,6 +382,29 @@ export const MIGRATIONS_MYSQL: ReadonlyArray<{ id: string; sql: readonly string[
       ) ${TABELA}`,
     ],
   },
+  {
+    id: '006_login_email_senha',
+    sql: [
+      // login com e-mail e senha: hash scrypt (nunca a senha) e quando o e-mail foi confirmado
+      'ALTER TABLE usuarios ADD COLUMN senha_hash VARCHAR(255) NULL, ADD COLUMN email_verificado_em DATETIME(3) NULL',
+      // quem já entrou pelo Google tem o e-mail comprovado pelo Google
+      'UPDATE usuarios SET email_verificado_em = criado_em WHERE google_sub IS NOT NULL',
+      // links de confirmar e-mail / redefinir senha: só o hash SHA-256 do token fica no banco; uso único, com validade
+      `CREATE TABLE usuario_tokens (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        usuario_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        tipo VARCHAR(20) NOT NULL,
+        token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        expira_em DATETIME(3) NOT NULL,
+        usado_em DATETIME(3) NULL,
+        criado_em ${AGORA},
+        PRIMARY KEY (id),
+        UNIQUE KEY ut_hash_uq (token_hash),
+        KEY ut_usuario_idx (usuario_id, tipo),
+        CONSTRAINT ut_usuario_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+      ) ${TABELA}`,
+    ],
+  },
 ];
 
 /** Aplica as migrations pendentes, em ordem, com lock (seguro se dois processos iniciarem juntos). */
