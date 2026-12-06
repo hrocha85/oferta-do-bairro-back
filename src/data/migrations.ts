@@ -66,6 +66,23 @@ export const MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
       CREATE INDEX precos_historico_chave_idx ON precos_historico (chave, registrado_em);
     `,
   },
+  {
+    id: '002_joinhas',
+    sql: `
+      -- 1 joinha por (oferta, dispositivo anônimo). Sem FK: o id da oferta vem do JSON publicado pelo front.
+      CREATE TABLE joinhas (
+        oferta_id text NOT NULL,
+        device_id text NOT NULL,
+        lat double precision,
+        lng double precision,
+        distancia_m integer,
+        perto boolean NOT NULL DEFAULT false,
+        criado_em timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (oferta_id, device_id)
+      );
+      CREATE INDEX joinhas_device_idx ON joinhas (device_id);
+    `,
+  },
 ];
 
 /** Aplica as migrations pendentes, em ordem. Seguro para rodar a cada inicialização. */
