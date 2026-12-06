@@ -32,7 +32,8 @@ const oferta = z.object({
   confirmacoes: z.number().int().min(0).max(1_000_000).optional(), unidade: opcional(z.string().max(100)), marca: opcional(z.string().max(100)),
   observacao: opcional(z.string()), confianca: opcional(texto(20)), origem: opcional(texto(60)), coletadoEm: momento.optional(),
   fotoUrl: opcional(z.string()), imagemLojaUrl: opcional(z.string()),
-}).passthrough();
+  campanha: opcional(z.string().trim().max(255)),
+}).passthrough(); // passthrough: campos novos da coleta (ex.: preço de clube) não quebram a importação
 
 const pacote = z.object({
   referencia: texto(100), origem: z.string().max(60).optional(), descricao: z.string().max(2000).optional(),
