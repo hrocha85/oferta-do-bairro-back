@@ -74,6 +74,7 @@ jobs:
 
             # .env: criado uma vez (chave de escrita gerada aqui, nunca sai do servidor); depois só é preservado.
             if [ ! -f "$app/.env" ]; then
+              (
               umask 077
               {
                 echo "PORT=3000"
@@ -85,6 +86,7 @@ jobs:
                 echo "API_KEY=$(openssl rand -hex 32)"
                 echo "# DATABASE_URL=postgres://usuario:senha@host:5432/banco"
               } > "$app/.env"
+              )
               echo ".env criado em $app/.env"
             fi
             chmod 600 "$app/.env"
@@ -102,6 +104,9 @@ jobs:
                 --domain "$domain" --app-uri / --app-mode production --startup-file start.cjs
             fi
             rm -rf "$app/release.old"
+            # O Apache precisa ler o .htaccess do Passenger que o selector escreve no public_html.
+            [ -f "$docroot/.htaccess" ] && chmod 644 "$docroot/.htaccess"
+            chmod 755 "$docroot"
 
             sleep 3
             echo "Health local:"; curl -sS -m 20 "https://$domain/health" || true
