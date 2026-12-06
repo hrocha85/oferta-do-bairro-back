@@ -141,6 +141,28 @@ describe.skipIf(!temMysql)('fonte da verdade (MySQL)', () => {
     expect(status).toEqual([{ id: 'o2', status: 'rejeitada' }, { id: 'o4', status: 'aprovada' }]);
   });
 
+  it('grava campanha na importação e devolve no catálogo público e no admin', async () => {
+    const r = await importar({
+      referencia: 'campanha', autoAprovar: true,
+      ofertas: [
+        ofertaBase('camp-1', { campanha: 'Boa do Dia', nome: 'Arroz campanha 1 kg' }),
+        ofertaBase('camp-2', { campanha: '  ', nome: 'Feijão sem campanha 1 kg' }),
+      ],
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ novas: 2, aprovadasAuto: 2 });
+
+    const pub = (await app.inject({ method: 'GET', url: '/api/v2/ofertas' })).json() as Array<{ id: string; campanha?: string }>;
+    const com = pub.find((o) => o.id === 'camp-1');
+    const sem = pub.find((o) => o.id === 'camp-2');
+    expect(com).toMatchObject({ campanha: 'Boa do Dia' });
+    expect(sem?.campanha).toBeUndefined();
+
+    const admin = (await app.inject({ method: 'GET', url: '/api/admin/ofertas?q=Arroz%20campanha', headers: H })).json();
+    const item = admin.itens.find((i: { id: string }) => i.id === 'camp-1');
+    expect(item).toMatchObject({ campanha: 'Boa do Dia' });
+  });
+
   it('pacote grande (2500 ofertas) importa numa transação só', async () => {
     const muitas = Array.from({ length: 2500 }, (_, i) => ofertaBase(`massa-${i}`, { nome: `Item ${i}`, mercadoIds: ['loja-a', 'loja-b'] }));
     const t0 = Date.now();

@@ -405,6 +405,13 @@ export const MIGRATIONS_MYSQL: ReadonlyArray<{ id: string; sql: readonly string[
       ) ${TABELA}`,
     ],
   },
+  {
+    id: '007_campanha',
+    sql: [
+      // nome da promoção publicado pela loja (título do encarte, reel, banner). Nulo se a fonte não trouxer. Preço de clube é outro campo.
+      'ALTER TABLE ofertas_catalogo ADD COLUMN campanha VARCHAR(255) NULL',
+    ],
+  },
 ];
 
 /** Aplica as migrations pendentes, em ordem, com lock (seguro se dois processos iniciarem juntos). */
