@@ -15,14 +15,9 @@ jobs:
           script: |
             exec 2>&1
             set +e
-            echo "== sistema"; uname -a; cat /etc/redhat-release 2>/dev/null; id -un
-            echo "== node"; which node npm pm2; node -v 2>/dev/null; ls -d /opt/alt/alt-nodejs* 2>/dev/null; ls ~/nodevenv 2>/dev/null
-            echo "== cloudlinux"; which cloudlinux-selector selectorctl; cloudlinux-selector get --json --interpreter nodejs 2>&1 | head -c 3000; echo
-            echo "== bancos"; which mysql psql pg_ctl postgres; ls /usr/local/directadmin 2>/dev/null | head -3
-            echo "== dominios"; ls ~/domains
-            d=~/domains/api.ofertadobairro.upbase.com.br; ls -la $d $d/public_html | head -40
-            echo "== htaccess odb"; cat $d/public_html/.htaccess 2>/dev/null
-            echo "== crontab"; crontab -l 2>&1 | sed 's/[A-Za-z0-9_]*\(PASS\|KEY\|SECRET\|TOKEN\)[^ ]*/<redacted>/g' | head -20
-            echo "== processos do usuario"; ps -u $(id -un) -o pid,etime,cmd 2>/dev/null | grep -v "ps -u" | head -20
-            echo "== portas locais"; (ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null) | head -30
-            echo "== apache proxy"; httpd -M 2>/dev/null | grep -i proxy; ls /etc/httpd/modules 2>/dev/null | grep -i proxy | head
+            A=~/apps/oferta-do-bairro-api; D=~/domains/api.ofertadobairro.upbase.com.br/public_html
+            echo "== app"; ls -la $A $D; cat $D/.htaccess
+            echo "== selector"; cloudlinux-selector get --json --interpreter nodejs 2>&1 | python3 -c 'import sys,json;d=json.load(sys.stdin);[print(v,k,json.dumps({x:a[x] for x in ("app_status","domain","startup_file","passenger_log_file")})) for v,i in d["available_versions"].items() for u in i.get("users",{}).values() for k,a in u["applications"].items()]'
+            echo "== logs"; for f in ~/logs/passenger.log $A/stderr.log $A/passenger.log; do [ -f $f ] && { echo "-- $f"; tail -60 $f | grep -iv "key\|pass\|secret"; }; done
+            ls ~/logs 2>/dev/null | head
+            echo "== node direto"; cd $A && timeout 8 ~/nodevenv/apps/oferta-do-bairro-api/22/bin/node -e "process.env.PORT='3998';require('./start.cjs')" & sleep 5; curl -s -m 3 localhost:3998/health; echo; wait
