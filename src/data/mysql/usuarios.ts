@@ -12,6 +12,7 @@ export interface Usuario {
   nivel: string;
   pontos: number;
   sessaoVersao: number;
+  bloqueado: boolean;
   criadoEm: string;
 }
 
@@ -22,7 +23,7 @@ export interface Reporte { motivo: string; texto?: string | null; precoVisto?: s
 export interface Comentario { id: string; ofertaId: string; texto: string; quando?: string; status?: string }
 
 export interface EstadoRemoto {
-  usuario: Omit<Usuario, 'sessaoVersao'>;
+  usuario: Omit<Usuario, 'sessaoVersao' | 'bloqueado'>;
   lista: ItemLista[];
   favoritos: string[];
   ofertasSeguidas: string[];
@@ -57,10 +58,10 @@ const CAMPO_MARCACAO: Record<TipoMarcacao, keyof EstadoRemoto & keyof EstadoLoca
   colaborador_seguido: 'colaboradoresSeguidos',
 };
 
-type LinhaUsuario = { id: string; email: string; nome: string | null; foto_url: string | null; nivel: string; pontos: number; sessao_versao: number; criado_em: string; dados: string | null };
+type LinhaUsuario = { id: string; email: string; nome: string | null; foto_url: string | null; nivel: string; pontos: number; sessao_versao: number; bloqueado: number | boolean; criado_em: string; dados: string | null };
 
 const paraUsuario = (r: LinhaUsuario): Usuario => ({
-  id: r.id, email: r.email, nome: r.nome, foto: r.foto_url, nivel: r.nivel, pontos: Number(r.pontos), sessaoVersao: Number(r.sessao_versao), criadoEm: iso(r.criado_em),
+  id: r.id, email: r.email, nome: r.nome, foto: r.foto_url, nivel: r.nivel, pontos: Number(r.pontos), sessaoVersao: Number(r.sessao_versao), bloqueado: r.bloqueado === true || Number(r.bloqueado) === 1, criadoEm: iso(r.criado_em),
 });
 
 /** DATETIME(3) em UTC ("2026-12-05 10:00:00.000") para ISO. */
@@ -135,7 +136,7 @@ export class UsuariosMysql {
     ]);
     const conjuntos = Object.fromEntries(TIPOS_MARCACAO.map((t) => [CAMPO_MARCACAO[t], [] as string[]])) as Record<string, string[]>;
     for (const m of marcacoes) conjuntos[CAMPO_MARCACAO[m.tipo]]?.push(m.alvo_id);
-    const { sessaoVersao: _v, ...usuario } = paraUsuario(u);
+    const { sessaoVersao: _v, bloqueado: _b, ...usuario } = paraUsuario(u);
     return {
       usuario,
       lista: lista.map((i) => ({ id: i.id, texto: i.texto, feito: Boolean(i.feito), quantidade: i.quantidade })),

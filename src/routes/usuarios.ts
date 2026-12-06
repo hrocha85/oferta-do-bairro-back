@@ -5,7 +5,7 @@ import { TIPOS_MARCACAO, type TipoMarcacao, type Usuario, type UsuariosMysql } f
 import { ErroApi } from '../domain/erros.js';
 import type { Sessoes, VerificadorGoogle } from '../services/auth.js';
 import { criarLimiteTaxa } from '../services/limiteTaxa.js';
-import { loginIndisponivel, type Autenticador } from './autenticacao.js';
+import { contaBloqueada, loginIndisponivel, type Autenticador } from './autenticacao.js';
 import { alvoId, idCliente, lat, lng, postagemEntrada, precisaoM, type PostagemEntrada } from './esquemas.js';
 
 
@@ -81,7 +81,7 @@ export interface DependenciasUsuarios {
   agora?: () => number;
 }
 
-export const publico = ({ sessaoVersao: _v, ...u }: Usuario) => u;
+export const publico = ({ sessaoVersao: _v, bloqueado: _b, ...u }: Usuario) => u;
 
 /** Login com Google e dados do usuário (lista, salvos, ocultas, seguidos, avisos, pontos). */
 export async function registrarRotasUsuarios(app: FastifyInstance, d: DependenciasUsuarios) {
@@ -95,6 +95,7 @@ export async function registrarRotasUsuarios(app: FastifyInstance, d: Dependenci
     const { credential } = z.object({ credential: z.string().min(20).max(5000) }).parse(req.body);
     const g = await d.verificarGoogle(credential);
     const u = await d.usuarios.entrarComGoogle(g);
+    if (u.bloqueado) throw contaBloqueada();
     const s = await d.sessoes.emitir({ usuarioId: u.id, email: u.email, nivel: u.nivel, versao: u.sessaoVersao });
     return { token: s.token, expiraEm: s.expiraEm, usuario: publico(u) };
   });

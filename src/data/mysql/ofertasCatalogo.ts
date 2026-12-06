@@ -36,7 +36,7 @@ export interface ResumoImportacao {
   ignoradas: Array<{ id: string; motivo: string }>; aprovadasAuto: number; precoMudou: number;
 }
 
-export interface FiltroAdmin { status?: StatusOferta | undefined; q?: string | undefined; lojaId?: string | undefined; limit: number; offset: number }
+export interface FiltroAdmin { vigencia?: 'vigentes' | 'vencidas' | undefined; hoje?: string | undefined; status?: StatusOferta | undefined; q?: string | undefined; lojaId?: string | undefined; limit: number; offset: number }
 
 type Linha = Record<string, unknown>;
 const LOTE = 200;
@@ -198,6 +198,10 @@ export class OfertasCatalogoMysql {
     const params: unknown[] = [];
     if (f.status) { onde.push('o.status = ?'); params.push(f.status); }
     if (f.q) { onde.push('(o.nome LIKE ? OR o.marca LIKE ?)'); params.push(`%${f.q}%`, `%${f.q}%`); }
+    if (f.vigencia && f.hoje) {
+      onde.push(f.vigencia === 'vigentes' ? '(o.validade_fim IS NULL OR o.validade_fim >= ?)' : 'o.validade_fim < ?');
+      params.push(f.hoje);
+    }
     if (f.lojaId) { onde.push('EXISTS (SELECT 1 FROM ofertas_catalogo_lojas l WHERE l.oferta_id = o.id AND l.loja_id = ?)'); params.push(f.lojaId); }
     const filtro = onde.length ? `WHERE ${onde.join(' AND ')}` : '';
     const [{ n }] = (await this.db.query<{ n: number | string }>(`SELECT COUNT(*) AS n FROM ofertas_catalogo o ${filtro}`, params)) as [{ n: number | string }];
@@ -227,6 +231,20 @@ export class OfertasCatalogoMysql {
       n += r.afetadas;
     }
     return n;
+  }
+
+  /** Edição manual no painel (preço, preço "de", validade, nome). Uma nova coleta com preço diferente volta a sobrescrever. */
+  async editar(id: string, p: { nome?: string | undefined; preco?: number | undefined; precoDe?: number | null | undefined; validadeFim?: string | null | undefined; unidade?: string | null | undefined }, por: string, agora: Date) {
+    const set: string[] = [];
+    const v: unknown[] = [];
+    if (p.nome !== undefined) { set.push('nome = ?'); v.push(p.nome); }
+    if (p.preco !== undefined) { set.push('preco = ?'); v.push(p.preco); }
+    if (p.precoDe !== undefined) { set.push('preco_de = ?'); v.push(p.precoDe); }
+    if (p.validadeFim !== undefined) { set.push('validade_fim = ?'); v.push(p.validadeFim); }
+    if (p.unidade !== undefined) { set.push('unidade = ?'); v.push(p.unidade); }
+    if (!set.length) return 0;
+    const r = await this.db.run(`UPDATE ofertas_catalogo SET ${set.join(', ')}, revisado_por = ?, revisado_em = ?, atualizado_em = CURRENT_TIMESTAMP(3) WHERE id = ?`, [...v, por, agora, id]);
+    return r.afetadas;
   }
 
   async coletas(limit: number) {
