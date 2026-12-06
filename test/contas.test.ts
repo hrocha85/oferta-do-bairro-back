@@ -213,9 +213,11 @@ describe.skipIf(!temMysql)('login com e-mail e senha (MySQL)', () => {
     await cadastrar('lim@exemplo.com', 'senha-forte-6', 'Lim');
     const antes = caixa.filter((m) => m.para === 'lim@exemplo.com' && m.texto.includes('/redefinir-senha')).length;
     for (let i = 0; i < 5; i++) expect((await post('/api/auth/esqueci-senha', { email: 'lim@exemplo.com' })).statusCode).toBe(200);
+    const enviados = () => caixa.filter((m) => m.para === 'lim@exemplo.com' && m.texto.includes('/redefinir-senha')).length - antes;
+    // o envio é em segundo plano: espera os 3 permitidos chegarem (até 5 s) e confere que um 4º não veio
+    for (let i = 0; i < 250 && enviados() < 3; i++) await new Promise((r) => setTimeout(r, 20));
     await new Promise((r) => setTimeout(r, 300));
-    const depois = caixa.filter((m) => m.para === 'lim@exemplo.com' && m.texto.includes('/redefinir-senha')).length;
-    expect(depois - antes).toBe(3);
+    expect(enviados()).toBe(3);
     const ip = '10.7.7.7';
     for (let i = 0; i < 10; i++) await post('/api/auth/esqueci-senha', { email: `x${i}@exemplo.com` }, { ip });
     expect((await post('/api/auth/esqueci-senha', { email: 'x@exemplo.com' }, { ip })).statusCode).toBe(429);
@@ -265,6 +267,13 @@ describe.skipIf(!temMysql)('login com e-mail e senha (MySQL)', () => {
     const g = await post('/api/auth/google', { credential: 'x'.repeat(20) + 'tok-admin' });
     expect(g.json().usuario).toMatchObject({ id: c.usuario.id, nivel: 'admin' });
     expect(g.json().usuario.temSenha).toBe(true); // confirmada: a senha continua
+  });
+
+  it('pedidos de token ao mesmo tempo para o mesmo usuário não falham (deadlock é repetido)', async () => {
+    const c = await cadastrar('paralelo@exemplo.com', 'senha-forte-10', 'Paralelo');
+    const contas = new ContasMysql(db, [], () => agora);
+    const tokens = await Promise.all(Array.from({ length: 10 }, () => contas.emitirToken(c.usuario.id, 'redefinir_senha', 60_000)));
+    expect(new Set(tokens).size).toBe(10);
   });
 
   it('conta bloqueada pelo painel não entra com e-mail e senha (403)', async () => {
