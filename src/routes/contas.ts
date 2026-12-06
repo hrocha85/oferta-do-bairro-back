@@ -8,7 +8,7 @@ import type { Mailer } from '../services/email.js';
 import { emailConfirmarEmail, emailRedefinirSenha } from '../services/emailModelos.js';
 import { criarLimiteTaxa } from '../services/limiteTaxa.js';
 import { conferirSenha, conferirSenhaFalsa, hashSenha } from '../services/senha.js';
-import { loginIndisponivel, type Autenticador } from './autenticacao.js';
+import { contaBloqueada, loginIndisponivel, type Autenticador } from './autenticacao.js';
 import { publico } from './usuarios.js';
 
 const HORA = 3_600_000;
@@ -53,6 +53,7 @@ export async function registrarRotasContas(app: FastifyInstance, d: Dependencias
   const trocarPorUsuario = criarLimiteTaxa(10, HORA, ag);
 
   const sessao = async (u: Usuario) => {
+    if (u.bloqueado) throw contaBloqueada();
     const s = await sessoes().emitir({ usuarioId: u.id, email: u.email, nivel: u.nivel, versao: u.sessaoVersao });
     return { token: s.token, expiraEm: s.expiraEm, usuario: publico(u) };
   };

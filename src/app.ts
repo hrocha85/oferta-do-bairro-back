@@ -20,6 +20,9 @@ import { registrarRotasUsuarios } from './routes/usuarios.js';
 import { registrarRotasContas } from './routes/contas.js';
 import type { ContasMysql } from './data/mysql/contas.js';
 import type { Mailer } from './services/email.js';
+import type { AdminMysql } from './data/mysql/admin.js';
+import { registrarRotasAdmin } from './routes/admin.js';
+import { criarGuardaAdmin } from './routes/autenticacao.js';
 
 export interface AppOptions {
   repo?: CatalogoRepository;
@@ -55,11 +58,15 @@ export interface AppOptions {
   sessoes?: Sessoes;
   /** pasta das fotos enviadas; sem ela o envio de fotos responde 503 */
   fotos?: ArmazemFotos;
+  /** painel de administração (só MySQL) */
+  admin?: AdminMysql;
+  /** para onde `GET /` leva (o painel) */
+  painelUrl?: string;
   fotoMaxBytes?: number;
   raioPertoM?: number;
 }
 
-export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo, usuarios, contas, mailer, appUrl, comunidade, verificarGoogle, sessoes, fotos, fotoMaxBytes, raioPertoM }: AppOptions = {}) {
+export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = ['http://localhost:5173'], logger = false, resolvedorCep = criarResolvedorCep(), agora, apiKey, joinhas = new JoinhasEmMemoria(), limitesJoinha, trustProxy = false, banco, ofertasCatalogo, usuarios, contas, mailer, appUrl, comunidade, verificarGoogle, sessoes, fotos, admin, painelUrl = 'https://ofertadobairro.upbase.com.br/admin', fotoMaxBytes, raioPertoM }: AppOptions = {}) {
   const app = Fastify({ logger, trustProxy });
 
   await app.register(cors, { origin: corsOrigins, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'] });
@@ -89,7 +96,15 @@ export async function criarApp({ repo = new CatalogoEmMemoria(), corsOrigins = [
     ...(raioPertoM ? { raioPertoM } : {}),
     ...limitesJoinha,
   });
-  await registrarRotasOfertasCatalogo(app, { repo: ofertasCatalogo, apiKey, agora: relogio, adminPorSessao: (req) => auth.ehAdmin(req) });
+  const guarda = criarGuardaAdmin(auth, apiKey);
+  await registrarRotasOfertasCatalogo(app, {
+    repo: ofertasCatalogo, apiKey, agora: relogio, adminPorSessao: (req) => auth.ehAdmin(req),
+    porQuem: async (req) => ((await auth.ehAdmin(req)) ? (await auth.opcional(req))?.email : undefined),
+    ...(admin ? { registrar: (q: string, a: string, alvo: string | null, d?: unknown) => admin.registrar(q, a, alvo, d) } : {}),
+  });
+  await registrarRotasAdmin(app, { admin, guarda, agora: relogio });
+  // quem abre o endereço da API cai no painel
+  app.get('/', async (_req, reply) => reply.redirect(painelUrl, 302));
   const depsComunidade = { comunidade, fotos, auth, apiKey, agora: agoraMs, ...(fotoMaxBytes ? { fotoMaxBytes } : {}), ...(raioPertoM ? { raioPertoM } : {}) };
   const servico = criarServicoComunidade(depsComunidade);
   await registrarRotasUsuarios(app, { usuarios, comunidade, verificarGoogle, sessoes, auth, agora: agoraMs, ...(comunidade ? { criarPostagem: servico.criarPostagem } : {}) });

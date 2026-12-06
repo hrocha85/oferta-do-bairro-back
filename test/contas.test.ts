@@ -267,6 +267,14 @@ describe.skipIf(!temMysql)('login com e-mail e senha (MySQL)', () => {
     expect(g.json().usuario.temSenha).toBe(true); // confirmada: a senha continua
   });
 
+  it('conta bloqueada pelo painel não entra com e-mail e senha (403)', async () => {
+    await cadastrar('bloq@exemplo.com', 'senha-forte-9', 'Bloq');
+    await db.run("UPDATE usuarios SET bloqueado = 1 WHERE email = 'bloq@exemplo.com'");
+    const r = await post('/api/auth/entrar', { email: 'bloq@exemplo.com', senha: 'senha-forte-9' });
+    expect(r.statusCode).toBe(403);
+    expect(r.json().codigo).toBe('CONTA_BLOQUEADA');
+  });
+
   it('falha no envio do e-mail não impede o cadastro (emailEnviado = false)', async () => {
     falhaEnvio = true;
     try {

@@ -361,6 +361,28 @@ export const MIGRATIONS_MYSQL: ReadonlyArray<{ id: string; sql: readonly string[
     ],
   },
   {
+    id: '005_painel_admin',
+    sql: [
+      // usuário bloqueado não usa mais a conta (o token deixa de valer na hora)
+      'ALTER TABLE usuarios ADD COLUMN bloqueado TINYINT(1) NOT NULL DEFAULT 0, ADD COLUMN bloqueado_motivo VARCHAR(300) NULL',
+      // lojas de demonstração (seed) nunca aparecem para o público
+      'UPDATE mercados SET ativo = 0 WHERE ficticio = 1',
+      'ALTER TABLE reportes_oferta ADD COLUMN revisado_por VARCHAR(255) NULL, ADD COLUMN revisado_em DATETIME(3) NULL',
+      'ALTER TABLE comentarios ADD COLUMN revisado_por VARCHAR(255) NULL, ADD COLUMN revisado_em DATETIME(3) NULL',
+      // quem mudou o quê no painel
+      `CREATE TABLE admin_log (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        quem VARCHAR(255) NOT NULL,
+        acao VARCHAR(40) NOT NULL,
+        alvo VARCHAR(200) NULL,
+        detalhe TEXT NULL,
+        criado_em ${AGORA},
+        PRIMARY KEY (id),
+        KEY admin_log_criado_idx (criado_em)
+      ) ${TABELA}`,
+    ],
+  },
+  {
     id: '006_login_email_senha',
     sql: [
       // login com e-mail e senha: hash scrypt (nunca a senha) e quando o e-mail foi confirmado

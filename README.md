@@ -257,3 +257,22 @@ recalcula distância e `perto` (raio `PERTO_RAIO_M` = 300 m, descontando até 10
 **Moderação** (x-api-key ou Bearer de admin): `GET /api/admin/postagens|fotos|solicitacoes?status=pendente`,
 `POST /api/admin/{postagens|fotos|solicitacoes}/status` `{ids, status, motivo?}`, `GET /api/admin/fotos/:id/arquivo`.
 Aprovar uma postagem aprova a foto dela. As rotas `/api/admin/*` do catálogo também aceitam Bearer de admin.
+
+### Painel de administração (só MySQL) — migration `005_painel_admin`
+
+Sem senha: **admin = login com Google** de um e-mail em `ADMIN_EMAILS` (padrão `hrocha85@gmail.com`, `nivel = admin` em `usuarios`).
+Todas as rotas abaixo aceitam `Authorization: Bearer <sessão de admin>` ou `x-api-key`. Usuário comum recebe 403; sem credencial, 401.
+`GET /` redireciona (302) para o painel (`PAINEL_URL`, padrão `https://ofertadobairro.upbase.com.br/admin`).
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/admin/resumo` | contagens: usuários (por nível), ofertas (vigentes/pendentes), lojas (sem horário/coordenada), pendências (postagens, fotos, solicitações, avisos, comentários), joinhas, últimas importações |
+| `GET /api/admin/usuarios?q=&nivel=&bloqueado=` · `PATCH /api/admin/usuarios/:id` `{nivel?, bloqueado?, motivo?}` | lista/busca; muda nível; bloqueia (encerra as sessões; o login volta 403). Não deixa rebaixar/bloquear a própria conta |
+| `GET /api/admin/ofertas?status=&vigencia=vigentes\|vencidas&q=` · `PATCH /api/admin/ofertas/:id` `{preco?, precoDe?, validadeFim?, nome?, unidade?, status?, motivo?}` · `POST /api/admin/ofertas/status` | lista/busca; edita preço/validade; aprova/esconde (rejeitada) |
+| `GET /api/admin/mercados?q=&estado=ativas\|ocultas\|sem-horario\|sem-coordenada\|ficticias` · `PATCH /api/admin/mercados/:id` `{ativo?, horario?, endereco?, nome?, lat?, lng?, contato?, observacao?}` | lojas do cadastro; as de demonstração ficam sempre ocultas (409 ao ativar) |
+| `GET /api/admin/reportes` · `POST /api/admin/reportes/status` · `GET /api/admin/comentarios` · `POST /api/admin/comentarios/status` | denúncias ("acabou"/"preço diferente") e comentários dos usuários |
+| `GET /api/admin/importacoes` | histórico das coletas com totais e datas (`/api/admin/coletas` segue igual) |
+| `GET /api/admin/auditoria` | quem mudou o quê no painel (`admin_log`) |
+| `/api/admin/postagens\|fotos\|solicitacoes` | aprovações (já existiam) |
+
+`/api/catalogo` não devolve mais as lojas fictícias (nem as ofertas delas). Edições de preço/horário no painel valem até uma nova coleta trazer outro valor.

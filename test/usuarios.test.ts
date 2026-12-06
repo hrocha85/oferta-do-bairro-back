@@ -184,7 +184,7 @@ describe.skipIf(!temMysql)('login, dados do usuário e comunidade (MySQL)', () =
 
   it('painel admin do catálogo aceita sessão de admin (além da x-api-key)', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/admin/ofertas', headers: h(admin) })).statusCode).toBe(503); // sem ofertasCatalogo neste app = passou da autenticação
-    expect((await app.inject({ method: 'GET', url: '/api/admin/ofertas', headers: h(ana) })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/admin/ofertas', headers: h(ana) })).statusCode).toBe(403);
   });
 
   it('sair de todos invalida tokens antigos', async () => {

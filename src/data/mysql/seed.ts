@@ -38,6 +38,8 @@ export async function semearBancoMysql(db: DbMy) {
   );
   await importarMercadosMysql(db, seed.geo, legados);
   await importarOfertasMysql(db, seed.ofertas);
+  // lojas de demonstração nascem ocultas
+  await db.run('UPDATE mercados SET ativo = 0 WHERE ficticio = 1');
   return { mercados: seed.geo.length, ofertas: seed.ofertas.length };
 }
 

@@ -1,16 +1,12 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DbMy } from './conexao.js';
-import { iso, type Usuario } from './usuarios.js';
+import { iso, paraUsuario, type LinhaUsuario, type Usuario } from './usuarios.js';
 
 export type TipoToken = 'confirmar_email' | 'redefinir_senha';
 export type ResultadoToken = { estado: 'ok' | 'usado' | 'expirado'; usuarioId: string } | { estado: 'invalido' };
 
-type Linha = { id: string; email: string; nome: string | null; foto_url: string | null; nivel: string; pontos: number; sessao_versao: number; criado_em: string; senha_hash: string | null; email_verificado_em: string | null };
+type Linha = LinhaUsuario & { senha_hash: string | null; email_verificado_em: string | null };
 
-const paraUsuario = (r: Linha): Usuario => ({
-  id: r.id, email: r.email, nome: r.nome, foto: r.foto_url, nivel: r.nivel, pontos: Number(r.pontos), sessaoVersao: Number(r.sessao_versao), criadoEm: iso(r.criado_em),
-  emailVerificado: Boolean(r.email_verificado_em), temSenha: Boolean(r.senha_hash),
-});
 const datetime = (ms: number) => new Date(ms).toISOString().replace('T', ' ').replace('Z', '');
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
