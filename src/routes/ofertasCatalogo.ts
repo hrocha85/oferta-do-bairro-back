@@ -43,8 +43,14 @@ const pacote = z.object({
 const listaQuery = z.object({
   status: z.enum(['pendente', 'aprovada', 'rejeitada']).optional(),
   q: z.string().trim().max(100).optional(), lojaId: z.string().trim().max(120).optional(),
+  vigencia: z.enum(['vigentes', 'vencidas']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0),
 });
+
+const editarOferta = z.object({
+  nome: texto(255).optional(), preco: dinheiro.optional(), precoDe: dinheiro.nullable().optional(), validadeFim: dataIso.nullable().optional(),
+  unidade: z.string().trim().max(100).nullable().optional(), status: z.enum(['pendente', 'aprovada', 'rejeitada']).optional(), motivo: z.string().trim().max(500).optional(),
+}).refine((b) => Object.keys(b).length > 0, 'nada para alterar');
 
 const statusBody = z.object({
   ids: z.array(texto(160)).min(1).max(1000), status: z.enum(['pendente', 'aprovada', 'rejeitada']),
@@ -57,13 +63,16 @@ export interface DependenciasOfertasCatalogo {
   agora: () => Date;
   /** aceita também `Authorization: Bearer <sessão>` de um usuário admin (painel no site) */
   adminPorSessao?: ((req: FastifyRequest) => Promise<boolean>) | undefined;
+  /** e-mail de quem fez a ação (sessão de admin), para o histórico; `undefined` = chave de API */
+  porQuem?: ((req: FastifyRequest) => Promise<string | undefined>) | undefined;
+  registrar?: ((quem: string, acao: string, alvo: string | null, detalhe?: unknown) => Promise<void>) | undefined;
 }
 
 /**
  * Fonte da verdade das ofertas (MySQL): importação do pacote da coleta, moderação e leitura pública.
  * `/api/admin/*` exige o header `x-api-key`; `/api/v2/*` é público e só devolve ofertas aprovadas e vigentes.
  */
-export async function registrarRotasOfertasCatalogo(app: FastifyInstance, { repo, apiKey, agora, adminPorSessao }: DependenciasOfertasCatalogo) {
+export async function registrarRotasOfertasCatalogo(app: FastifyInstance, { repo, apiKey, agora, adminPorSessao, porQuem, registrar }: DependenciasOfertasCatalogo) {
   const chave = apiKey ? sha(apiKey) : undefined;
   const exigirChave = (req: FastifyRequest) => {
     if (!chave) throw escritaDesabilitada();
@@ -74,7 +83,10 @@ export async function registrarRotasOfertasCatalogo(app: FastifyInstance, { repo
 
   await app.register(async (admin) => {
     admin.addHook('onRequest', async (req) => {
-      if (req.headers['x-api-key'] === undefined && adminPorSessao && (await adminPorSessao(req))) return;
+      if (req.headers['x-api-key'] === undefined && req.headers.authorization && adminPorSessao) {
+        if (await adminPorSessao(req)) return;
+        throw new ErroApi(403, 'PROIBIDO', 'Sem permissão.'); // sessão válida, mas não é admin
+      }
       exigirChave(req);
     });
 
@@ -84,12 +96,27 @@ export async function registrarRotasOfertasCatalogo(app: FastifyInstance, { repo
       return banco().importar(b as never, agora());
     });
 
-    admin.get('/api/admin/ofertas', async (req) => banco().listarAdmin(listaQuery.parse(req.query)));
+    admin.get('/api/admin/ofertas', async (req) => banco().listarAdmin({ ...listaQuery.parse(req.query), hoje: hojeEmSantos(agora()) }));
+
+    /** Editar preço, preço "de", validade ou nome de uma oferta (e, opcionalmente, o status). */
+    admin.patch<{ Params: { id: string } }>('/api/admin/ofertas/:id', async (req) => {
+      const id = texto(160).parse(req.params.id);
+      const b = editarOferta.parse(req.body);
+      const por = (await porQuem?.(req)) ?? 'api-key';
+      const { status, motivo, ...campos } = b;
+      let alteradas = await banco().editar(id, campos, por, agora());
+      if (status) alteradas = Math.max(alteradas, await banco().alterarStatus([id], status, motivo, por, agora()));
+      if (!alteradas) throw new ErroApi(404, 'OFERTA_NAO_ENCONTRADA', 'Oferta não encontrada.');
+      await registrar?.(por, 'oferta.editar', id, b);
+      return { ok: true };
+    });
 
     /** Aprovar, rejeitar ou voltar para pendente (vários de uma vez). */
     admin.post('/api/admin/ofertas/status', async (req) => {
       const b = statusBody.parse(req.body);
-      const alteradas = await banco().alterarStatus(b.ids, b.status, b.motivo, b.por ?? 'api-key', agora());
+      const por = b.por ?? (await porQuem?.(req)) ?? 'api-key';
+      const alteradas = await banco().alterarStatus(b.ids, b.status, b.motivo, por, agora());
+      await registrar?.(por, `oferta.${b.status}`, `${b.ids.length} oferta(s)`, { ids: b.ids.slice(0, 20), motivo: b.motivo });
       return { alteradas, status: b.status };
     });
 

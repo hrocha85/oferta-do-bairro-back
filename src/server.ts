@@ -13,6 +13,7 @@ import { CatalogoEmMemoria, type CatalogoRepository } from './data/repository.js
 import { CacheCepMemoria, criarResolvedorCep } from './services/cep.js';
 import { ComunidadeMysql } from './data/mysql/comunidade.js';
 import { UsuariosMysql } from './data/mysql/usuarios.js';
+import { AdminMysql } from './data/mysql/admin.js';
 import { ArmazemFotos } from './services/armazemFotos.js';
 import { criarSessoes, criarVerificadorGoogle, GOOGLE_CLIENT_ID_PADRAO } from './services/auth.js';
 
@@ -34,6 +35,7 @@ let banco = 'memoria';
 let ofertasCatalogo: OfertasCatalogoMysql | undefined;
 let usuarios: UsuariosMysql | undefined;
 let comunidade: ComunidadeMysql | undefined;
+let admin: AdminMysql | undefined;
 let fecharBanco: (() => Promise<void>) | undefined;
 const databaseUrl = process.env.DATABASE_URL;
 // Login: e-mails que entram como admin e client ids OAuth aceitos (audiência do ID token do Google)
@@ -55,6 +57,7 @@ if (ehUrlMysql(databaseUrl)) {
   ofertasCatalogo = new OfertasCatalogoMysql(db);
   usuarios = new UsuariosMysql(db, adminEmails);
   comunidade = new ComunidadeMysql(db);
+  admin = new AdminMysql(db);
   fecharBanco = () => db.fechar();
 } else if (databaseUrl) {
   const db = conectar(databaseUrl);
@@ -69,7 +72,7 @@ if (ehUrlMysql(databaseUrl)) {
 }
 
 const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, banco, ofertasCatalogo, trustProxy: process.env.TRUST_PROXY === '1',
-  usuarios, comunidade, sessoes, fotos, verificarGoogle: criarVerificadorGoogle(googleClientIds),
+  usuarios, comunidade, admin, sessoes, fotos, ...(process.env.PAINEL_URL ? { painelUrl: process.env.PAINEL_URL } : {}), verificarGoogle: criarVerificadorGoogle(googleClientIds),
   ...(process.env.FOTO_MAX_BYTES ? { fotoMaxBytes: Number(process.env.FOTO_MAX_BYTES) } : {}),
   ...(process.env.PERTO_RAIO_M ? { raioPertoM: Number(process.env.PERTO_RAIO_M) } : {}),
 });

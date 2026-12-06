@@ -95,7 +95,13 @@ export async function registrarRotas(app: FastifyInstance, repo: CatalogoReposit
   });
 
   /** Mesmo formato do `Catalogo` do front: permite trocar o mock por esta API sem mexer nas telas. */
-  app.get('/api/catalogo', async () => repo.catalogo());
+  app.get('/api/catalogo', async () => {
+    const c = await repo.catalogo();
+    // lojas de demonstração (fictícias) e as ofertas delas não saem para o público
+    const reais = c.mercados.filter((m) => !(m as { ficticio?: boolean }).ficticio);
+    const ids = new Set(reais.map((m) => m.id));
+    return { ...c, mercados: reais, ofertas: c.ofertas.filter((o) => ids.has(o.mercadoId)) };
+  });
 
   app.get('/api/ofertas', async (req) => {
     const f = limpar(ofertasQuery.parse(req.query));
