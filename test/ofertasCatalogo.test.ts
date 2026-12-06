@@ -163,6 +163,27 @@ describe.skipIf(!temMysql)('fonte da verdade (MySQL)', () => {
     expect(item).toMatchObject({ campanha: 'Boa do Dia' });
   });
 
+  it('grava precoClube, exigeClube, cashbackClube e lojaOnline e devolve no catálogo público e no admin', async () => {
+    const r = await importar({
+      referencia: 'clube-loja-online', autoAprovar: true,
+      ofertas: [
+        ofertaBase('clube-1', { nome: 'Vinho clube 750 ml', preco: 44.9, precoDe: 54.9, precoClube: 44.9, exigeClube: 'Clube Daré', campanha: 'DARE Especial' }),
+        ofertaBase('online-1', { nome: 'Café loja online 500 g', preco: 12.9, lojaOnline: true }),
+        ofertaBase('cash-1', { nome: 'Vinho cashback 750 ml', preco: 39.9, exigeClube: 'Clube Daré', cashbackClube: 20 }),
+      ],
+    });
+    expect(r.statusCode).toBe(200);
+    const pub = (await app.inject({ method: 'GET', url: '/api/v2/ofertas' })).json() as Array<Record<string, unknown>>;
+    expect(pub.find((o) => o.id === 'clube-1')).toMatchObject({ precoClube: 44.9, exigeClube: 'Clube Daré', campanha: 'DARE Especial' });
+    expect(pub.find((o) => o.id === 'clube-1')?.lojaOnline).toBeUndefined();
+    expect(pub.find((o) => o.id === 'online-1')).toMatchObject({ lojaOnline: true, nome: 'Café loja online 500 g' });
+    expect(pub.find((o) => o.id === 'online-1')?.exigeClube).toBeUndefined();
+    expect(pub.find((o) => o.id === 'cash-1')).toMatchObject({ exigeClube: 'Clube Daré', cashbackClube: 20 });
+    const admin = (await app.inject({ method: 'GET', url: '/api/admin/ofertas?q=Vinho%20clube', headers: H })).json();
+    const item = (admin.itens as Array<Record<string, unknown>>).find((o) => o.id === 'clube-1');
+    expect(item).toMatchObject({ precoClube: 44.9, exigeClube: 'Clube Daré' });
+  });
+
   it('pacote grande (2500 ofertas) importa numa transação só', async () => {
     const muitas = Array.from({ length: 2500 }, (_, i) => ofertaBase(`massa-${i}`, { nome: `Item ${i}`, mercadoIds: ['loja-a', 'loja-b'] }));
     const t0 = Date.now();

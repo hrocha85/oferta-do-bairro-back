@@ -412,6 +412,15 @@ export const MIGRATIONS_MYSQL: ReadonlyArray<{ id: string; sql: readonly string[
       'ALTER TABLE ofertas_catalogo ADD COLUMN campanha VARCHAR(255) NULL',
     ],
   },
+  {
+    id: '008_preco_clube_loja_online',
+    sql: [
+      'ALTER TABLE ofertas_catalogo ADD COLUMN preco_clube DECIMAL(10, 2) NULL',
+      'ALTER TABLE ofertas_catalogo ADD COLUMN exige_clube VARCHAR(80) NULL',
+      'ALTER TABLE ofertas_catalogo ADD COLUMN cashback_clube DECIMAL(10, 2) NULL',
+      'ALTER TABLE ofertas_catalogo ADD COLUMN loja_online TINYINT(1) NOT NULL DEFAULT 0',
+    ],
+  },
 ];
 
 /** Aplica as migrations pendentes, em ordem, com lock (seguro se dois processos iniciarem juntos). */
