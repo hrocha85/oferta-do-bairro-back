@@ -167,3 +167,32 @@ Push na `main` → GitHub Actions (`deploy.yml`): testa, compila e envia por SSH
 `~/apps/oferta-do-bairro-api` (fora do `public_html`), entrada `start.cjs` (carrega o `.env` e importa `release/dist/server.js`).
 O `.env` fica só no servidor (`~/apps/oferta-do-bairro-api/.env`, chmod 600) e é criado no primeiro deploy com uma `API_KEY` gerada lá.
 URL: https://api.ofertadobairro.upbase.com.br
+
+## Banco: MySQL/MariaDB (produção), Postgres ou memória
+`DATABASE_URL` escolhe o armazenamento: `mysql://usuario:senha@localhost:3306/banco` (senha com `encodeURIComponent`),
+`postgres://...` ou vazio (memória, não persiste). `/health` mostra `"banco": "mysql" | "postgres" | "memoria"`.
+Com MySQL o servidor aplica as migrations ao iniciar (com `GET_LOCK`, seguro com vários processos) e, na primeira vez, carrega o seed.
+`npm run db:migrar` / `npm run db:semear` funcionam com as duas URLs. Os testes de MySQL rodam com `MYSQL_TEST_URL`
+(usuário com `CREATE DATABASE`, ex. `mysql://root:senha@127.0.0.1:3306`); sem ela são pulados. O CI roda a suíte contra MySQL 8 e MariaDB 10.11.
+
+### Fonte da verdade das ofertas (só MySQL) — migration `003_fonte_da_verdade`
+| Tabela | Papel |
+|---|---|
+| `mercados` | lojas (cadastro real = `origem='cadastro'`; + `rede`, `cidade_ibge`, `precisao_coordenada`, `fonte_endereco`, `observacao`, `logo_url`, `ativo`; `lat/lng` podem ser nulos) |
+| `produtos` | catálogo que acumula: `chave` = marca+nome normalizados, ligada a todas as ofertas do mesmo produto |
+| `ofertas_catalogo` | a oferta como em `public/dados/ofertas.json` (`preco`, `preco_de`, `media_bairro`, `preco_app`, `fonte`, `fonte_url`, `origem`, `validade_inicio/fim`, `unidade`, `marca`, `confianca`, `observacao`, `foto*`) + moderação (`status` pendente/aprovada/rejeitada, `motivo_rejeicao`, `revisado_por/em`) + `primeira_vez_em`, `coletado_em`, `coleta_id` |
+| `ofertas_catalogo_lojas` | em quais lojas a oferta vale (`mercadoIds`) |
+| `ofertas_catalogo_precos` | histórico de preço (um ponto quando aparece e a cada mudança) |
+| `coletas` | log de cada pacote recebido (novas/atualizadas/sem mudança/ignoradas) |
+| `usuarios` | contas do app (Google): `email`, `google_sub`, `nivel` usuario/lojista/admin, `pontos` |
+| `joinhas` | 1 por (oferta, aparelho); `usuario_id` quando houver login |
+
+Endpoints (com `x-api-key` = `API_KEY`):
+- `POST /api/admin/importar` — pacote da coleta: `{ referencia, origem?, descricao?, coletadoEm?, autoAprovar?, lojas?: [lojas.json], ofertas: [ofertas.json] }`.
+  Idempotente (reenviar não duplica). Ofertas novas entram `pendente` (ou `aprovada` com `autoAprovar`); as existentes têm preço/validade atualizados e
+  **mantêm o status**. Ofertas sem nenhuma loja conhecida vêm em `ignoradas`. Tudo numa transação.
+- `GET /api/admin/ofertas?status=&q=&lojaId=&limit=&offset=` — fila de aprovação, com contagem por status.
+- `POST /api/admin/ofertas/status` — `{ ids: [...], status: aprovada|rejeitada|pendente, motivo?, por? }`.
+- `GET /api/admin/coletas` — log dos últimos pacotes.
+Públicos (só ofertas **aprovadas e vigentes**, mesmo formato de `public/dados`): `GET /api/v2/ofertas`, `/api/v2/lojas`, `/api/v2/meta`.
+Sem MySQL essas rotas respondem `503 SEM_BANCO`.

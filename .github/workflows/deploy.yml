@@ -7,7 +7,39 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Roda a suíte inteira (inclui os testes do MySQL) contra MySQL 8 e MariaDB 10.11 de verdade.
+  testes:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        banco: ['mysql:8.0', 'mariadb:10.11']
+    services:
+      db:
+        image: ${{ matrix.banco }}
+        env:
+          MYSQL_ROOT_PASSWORD: teste
+          MARIADB_ROOT_PASSWORD: teste
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized || mysqladmin ping -h 127.0.0.1 -pteste"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      MYSQL_TEST_URL: mysql://root:teste@127.0.0.1:3306
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          rm -f package-lock.json
+          npm install --force --no-audit --no-fund
+          npm run typecheck
+          npm test
+
   deploy:
+    needs: testes
     runs-on: ubuntu-latest
 
     steps:
@@ -42,7 +74,11 @@ jobs:
 
       - name: Publicar e reiniciar no servidor
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          DB_URL_ODB: ${{ secrets.DB_URL_ODB }}
+          API_KEY_ODB: ${{ secrets.API_KEY_ODB }}
         with:
+          envs: DB_URL_ODB,API_KEY_ODB
           host: ${{ secrets.HOST }}
           username: ${{ secrets.USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -91,6 +127,17 @@ jobs:
             fi
             chmod 600 "$app/.env"
 
+            # Banco: se o secret DB_URL_ODB existe (mysql://usuario:senha@localhost:3306/banco, senha com %-encoding),
+            # grava/atualiza DATABASE_URL no .env do servidor. O valor nunca é impresso.
+            if [ -n "${DB_URL_ODB:-}" ]; then
+              tmp="$(mktemp "$app/.env.XXXXXX")"
+              chmod 600 "$tmp"
+              grep -v -e '^DATABASE_URL=' -e '^# DATABASE_URL=' "$app/.env" > "$tmp" || true
+              printf 'DATABASE_URL="%s"\n' "$DB_URL_ODB" >> "$tmp"
+              mv "$tmp" "$app/.env"
+              echo "DATABASE_URL atualizada no .env a partir do secret DB_URL_ODB"
+            fi
+
             # Limpa o deploy antigo, que foi extraído dentro do public_html (seria servido como arquivo estático).
             rm -rf "$docroot/dist" "$docroot/node_modules" "$docroot/package.json" "$docroot/tmp" "$docroot/.env"
             [ -f "$docroot/index.html" ] && mv "$docroot/index.html" "$docroot/index.html.placeholder"
@@ -108,7 +155,26 @@ jobs:
             [ -f "$docroot/.htaccess" ] && chmod 644 "$docroot/.htaccess"
             chmod 755 "$docroot"
 
-            sleep 3
-            echo "Health local:"; curl -sS -m 20 "https://$domain/health" || true
-            echo
+            # Chave do /api/admin (opcional): se o secret API_KEY_ODB existe, passa a valer no lugar da gerada no 1º deploy.
+            if [ -n "${API_KEY_ODB:-}" ]; then
+              tmp="$(mktemp "$app/.env.XXXXXX")"
+              chmod 600 "$tmp"
+              grep -v '^API_KEY=' "$app/.env" > "$tmp" || true
+              printf 'API_KEY="%s"\n' "$API_KEY_ODB" >> "$tmp"
+              mv "$tmp" "$app/.env"
+              echo "API_KEY atualizada no .env a partir do secret API_KEY_ODB"
+            fi
+
+            # espera a API subir (migrations do banco rodam no primeiro start) e mostra onde os dados ficam
+            saude=""
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              sleep 4
+              saude="$(curl -sS -m 20 "https://$domain/health" 2>/dev/null || true)"
+              echo "$saude" | grep -q '"status":"ok"' && break
+            done
+            echo "Health: $saude"
+            echo "$saude" | grep -q '"status":"ok"' || { echo "ERRO: a API não respondeu /health"; exit 1; }
+            if [ -n "${DB_URL_ODB:-}" ] && ! echo "$saude" | grep -q '"banco":"mysql"'; then
+              echo "ERRO: DB_URL_ODB definido, mas a API não está usando o MySQL"; exit 1
+            fi
             echo "Deploy da API concluído em $app"

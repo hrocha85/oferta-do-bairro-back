@@ -6,7 +6,7 @@ import { criarLimiteTaxa } from '../services/limiteTaxa.js';
 
 const MAX_IDS = 200;
 const ofertaId = z.string().trim().regex(/^[A-Za-z0-9._:~-]{1,120}$/, 'id de oferta inválido');
-const deviceId = z.string().trim().uuid();
+const deviceId = z.string().trim().uuid().transform((v) => v.toLowerCase());
 
 const corpo = z.object({
   deviceId,

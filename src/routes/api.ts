@@ -60,10 +60,12 @@ export interface DependenciasApi {
   resolvedorCep: ResolvedorCep;
   /** relógio injetável (testes) */
   agora?: () => Date;
+  /** onde os dados ficam (aparece em /health): memoria, postgres ou mysql */
+  banco?: string;
 }
 
-export async function registrarRotas(app: FastifyInstance, repo: CatalogoRepository, { resolvedorCep, agora = () => new Date() }: DependenciasApi) {
-  app.get('/health', async () => ({ status: 'ok' }));
+export async function registrarRotas(app: FastifyInstance, repo: CatalogoRepository, { resolvedorCep, agora = () => new Date(), banco = 'memoria' }: DependenciasApi) {
+  app.get('/health', async () => ({ status: 'ok', banco }));
 
   /** CEP → endereço + coordenada (só Santos/SP). Útil para o front mostrar "Gonzaga, Santos" e a precisão. */
   app.get<{ Params: { cep: string } }>('/api/cep/:cep', async (req) => resolvedorCep.resolver(req.params.cep));

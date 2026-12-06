@@ -6,6 +6,7 @@ import { calcularMediaBairro } from '../src/domain/preco.js';
 import { interpretarValidade, vencida } from '../src/domain/vigencia.js';
 import type { Origem, ResolvedorCep } from '../src/services/cep.js';
 import { criarBancoDeTeste } from './banco.js';
+import { criarBancoMysqlDeTeste, temMysql } from './banco-mysql.js';
 
 const CHAVE = 'chave-de-teste-123';
 const origem: Origem = {
@@ -51,6 +52,8 @@ describe('escrita desabilitada sem API_KEY', () => {
 const implementacoes: Array<[string, () => Promise<{ repo: CatalogoRepository; fechar: () => Promise<void> }>]> = [
   ['memória', async () => ({ repo: new CatalogoEmMemoria(), fechar: async () => {} })],
   ['postgres', async () => { const { db, repo } = await criarBancoDeTeste(); return { repo, fechar: () => db.fechar() }; }],
+  // MySQL/MariaDB real: só com MYSQL_TEST_URL (no CI o job sobe um MariaDB)
+  ...(temMysql ? [['mysql', async () => { const { repo, fechar } = await criarBancoMysqlDeTeste(); return { repo, fechar }; }] as (typeof implementacoes)[number]] : []),
 ];
 
 describe.each(implementacoes)('cadastro de mercados e ofertas (%s)', (_nome, criar) => {
