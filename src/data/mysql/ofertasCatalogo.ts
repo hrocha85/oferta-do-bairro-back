@@ -23,6 +23,10 @@ export interface OfertaPacote {
   fotoUrl?: string | null | undefined; imagemLojaUrl?: string | null | undefined;
   /** Nome da promoção publicado pela loja. Preço de clube (ex.: Clube Daré) é campo separado. */
   campanha?: string | null | undefined;
+  precoClube?: number | null | undefined;
+  exigeClube?: string | null | undefined;
+  cashbackClube?: number | null | undefined;
+  lojaOnline?: boolean | undefined;
 }
 
 export interface Pacote {
@@ -156,20 +160,24 @@ export class OfertasCatalogoMysql {
       for (const grupo of pedacos(validas)) {
         await tx.run(
           `INSERT INTO ofertas_catalogo (id, produto_id, nome, marca, unidade, categoria, preco, preco_de, media_bairro, preco_app, fonte, fonte_url,
-             origem, validade_inicio, validade_fim, confirmacoes_base, confianca, observacao, campanha, foto, foto_url, imagem_loja_url, status,
+             origem, validade_inicio, validade_fim, confirmacoes_base, confianca, observacao, campanha, preco_clube, exige_clube, cashback_clube, loja_online,
+             foto, foto_url, imagem_loja_url, status,
              primeira_vez_em, coletado_em, coleta_id) VALUES ?
            ON DUPLICATE KEY UPDATE produto_id = VALUES(produto_id), nome = VALUES(nome), marca = VALUES(marca), unidade = VALUES(unidade),
              categoria = VALUES(categoria), preco = VALUES(preco), preco_de = VALUES(preco_de), media_bairro = VALUES(media_bairro),
              preco_app = VALUES(preco_app), fonte = VALUES(fonte), fonte_url = VALUES(fonte_url), origem = VALUES(origem),
              validade_inicio = VALUES(validade_inicio), validade_fim = VALUES(validade_fim), confirmacoes_base = VALUES(confirmacoes_base),
-             confianca = VALUES(confianca), observacao = VALUES(observacao), campanha = VALUES(campanha), foto = VALUES(foto),
+             confianca = VALUES(confianca), observacao = VALUES(observacao), campanha = VALUES(campanha),
+             preco_clube = VALUES(preco_clube), exige_clube = VALUES(exige_clube), cashback_clube = VALUES(cashback_clube), loja_online = VALUES(loja_online),
+             foto = VALUES(foto),
              foto_url = VALUES(foto_url), imagem_loja_url = VALUES(imagem_loja_url),
              coletado_em = VALUES(coletado_em), coleta_id = VALUES(coleta_id), atualizado_em = CURRENT_TIMESTAMP(3)`,
           [grupo.map(({ o }) => [
             o.id, produtoPorChave.get(chaves.get(o.id)!) ?? null, o.nome, nulo(o.marca), nulo(o.unidade), o.categoria, o.preco,
             nulo(o.precoDe), nulo(o.mediaBairro), nulo(o.precoApp), o.fonte, nulo(o.fonteUrl), nulo(o.origem),
             nulo(o.validadeInicio), nulo(o.validadeFim), o.confirmacoes ?? 0, nulo(o.confianca), nulo(o.observacao),
-            nulo(o.campanha?.trim() || undefined), o.foto ?? 'ia',
+            nulo(o.campanha?.trim() || undefined), nulo(o.precoClube), nulo(o.exigeClube?.trim() || undefined), nulo(o.cashbackClube),
+            o.lojaOnline ? 1 : 0, o.foto ?? 'ia',
             nulo(o.fotoUrl), nulo(o.imagemLojaUrl), p.autoAprovar ? 'aprovada' : 'pendente',
             agora, o.coletadoEm ? new Date(o.coletadoEm) : coletadoPacote, cId,
           ])],
@@ -211,7 +219,8 @@ export class OfertasCatalogoMysql {
     const itens = await this.db.query<Linha>(
       `SELECT o.id, o.nome, o.marca, o.unidade, o.categoria, o.preco, o.preco_de AS precoDe, o.fonte, o.fonte_url AS fonteUrl, o.origem,
          DATE_FORMAT(o.validade_inicio, '%Y-%m-%d') AS validadeInicio, DATE_FORMAT(o.validade_fim, '%Y-%m-%d') AS validadeFim,
-         o.confianca, o.observacao, o.campanha, o.status, o.motivo_rejeicao AS motivoRejeicao, o.revisado_por AS revisadoPor,
+         o.confianca, o.observacao, o.campanha, o.preco_clube AS precoClube, o.exige_clube AS exigeClube, o.cashback_clube AS cashbackClube,
+         o.loja_online AS lojaOnline, o.status, o.motivo_rejeicao AS motivoRejeicao, o.revisado_por AS revisadoPor,
          o.revisado_em AS revisadoEm, o.primeira_vez_em AS primeiraVezEm, o.coletado_em AS coletadoEm, o.coleta_id AS coletaId
        FROM ofertas_catalogo o ${filtro} ORDER BY o.primeira_vez_em DESC, o.id LIMIT ? OFFSET ?`,
       [...params, f.limit, f.offset],
@@ -219,7 +228,17 @@ export class OfertasCatalogoMysql {
     const lojasPor = await this.lojasDasOfertas(itens.map((i) => String(i.id)));
     const porStatus = Object.fromEntries(STATUS_OFERTA.map((s) => [s, 0])) as Record<StatusOferta, number>;
     for (const r of await this.db.query<{ status: StatusOferta; n: number | string }>('SELECT status, COUNT(*) AS n FROM ofertas_catalogo GROUP BY status')) porStatus[r.status] = Number(r.n);
-    return { total: Number(n), porStatus, itens: itens.map((i) => ({ ...i, mercadoIds: lojasPor.get(String(i.id)) ?? [] })) };
+    return { total: Number(n), porStatus, itens: itens.map((i) => {
+      const { lojaOnline, precoClube, cashbackClube, exigeClube, ...resto } = i;
+      return {
+        ...resto,
+        mercadoIds: lojasPor.get(String(i.id)) ?? [],
+        ...(precoClube != null ? { precoClube: Number(precoClube) } : {}),
+        ...(typeof exigeClube === 'string' && exigeClube.trim() ? { exigeClube: exigeClube.trim() } : {}),
+        ...(cashbackClube != null ? { cashbackClube: Number(cashbackClube) } : {}),
+        ...(lojaOnline ? { lojaOnline: true } : {}),
+      };
+    }) };
   }
 
   /** Aprova/rejeita/volta para pendente. Devolve quantas ofertas existiam entre os ids. */
@@ -266,15 +285,17 @@ export class OfertasCatalogoMysql {
     const rows = await this.db.query<Linha>(
       `SELECT id, nome, preco, preco_de AS precoDe, media_bairro AS mediaBairro, preco_app AS precoApp, categoria, foto, fonte, fonte_url AS fonteUrl,
          DATE_FORMAT(validade_inicio, '%Y-%m-%d') AS validadeInicio, DATE_FORMAT(validade_fim, '%Y-%m-%d') AS validadeFim,
-         confirmacoes_base AS confirmacoes, unidade, marca, observacao, campanha, confianca, origem, foto_url AS fotoUrl, imagem_loja_url AS imagemLojaUrl,
+         confirmacoes_base AS confirmacoes, unidade, marca, observacao, campanha, preco_clube AS precoClube, exige_clube AS exigeClube,
+         cashback_clube AS cashbackClube, loja_online AS lojaOnline, confianca, origem, foto_url AS fotoUrl, imagem_loja_url AS imagemLojaUrl,
          coletado_em AS coletadoEm, primeira_vez_em AS primeiraVezEm
        FROM ofertas_catalogo WHERE status = 'aprovada' AND (validade_fim IS NULL OR validade_fim >= ?) ORDER BY id`,
       [hoje],
     );
     const lojasPor = await this.lojasDasOfertas(rows.map((r) => String(r.id)));
     return rows.map((r) => {
-      const { precoApp, fotoUrl, imagemLojaUrl, campanha, ...resto } = r;
+      const { precoApp, fotoUrl, imagemLojaUrl, campanha, precoClube, exigeClube, cashbackClube, lojaOnline, ...resto } = r;
       const nomeCampanha = typeof campanha === 'string' && campanha.trim() ? campanha.trim() : null;
+      const clube = typeof exigeClube === 'string' && exigeClube.trim() ? exigeClube.trim() : null;
       return {
         mercadoIds: lojasPor.get(String(r.id)) ?? [],
         ...resto,
@@ -283,6 +304,10 @@ export class OfertasCatalogoMysql {
         ...(fotoUrl !== null ? { fotoUrl } : {}),
         ...(imagemLojaUrl !== null ? { imagemLojaUrl } : {}),
         ...(nomeCampanha ? { campanha: nomeCampanha } : {}),
+        ...(precoClube != null ? { precoClube: Number(precoClube) } : {}),
+        ...(clube ? { exigeClube: clube } : {}),
+        ...(cashbackClube != null ? { cashbackClube: Number(cashbackClube) } : {}),
+        ...(lojaOnline ? { lojaOnline: true } : {}),
       };
     });
   }
