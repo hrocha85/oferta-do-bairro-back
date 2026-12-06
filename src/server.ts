@@ -35,4 +35,11 @@ if (process.env.DATABASE_URL) {
 const app = await criarApp({ repo, corsOrigins, logger: true, resolvedorCep, apiKey: process.env.API_KEY, joinhas, trustProxy: process.env.TRUST_PROXY === '1' });
 if (!process.env.API_KEY) console.warn('API_KEY não definida: endpoints de escrita (POST/PATCH/DELETE) desabilitados.');
 app.addHook('onClose', async () => { await fecharBanco?.(); });
-await app.listen({ port, host });
+// Atrás do Passenger (CloudLinux "Setup Node.js App"), quem escolhe o socket é ele.
+const passenger = (globalThis as { PhusionPassenger?: unknown }).PhusionPassenger;
+if (passenger) {
+  await app.ready();
+  app.server.listen('passenger');
+} else {
+  await app.listen({ port, host });
+}
