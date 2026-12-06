@@ -43,12 +43,21 @@ export class ContasMysql {
   /** Gera um token novo (os pendentes do mesmo tipo deixam de valer). Só o hash vai para o banco. */
   async emitirToken(usuarioId: string, tipo: TipoToken, validadeMs: number): Promise<string> {
     const token = randomBytes(32).toString('base64url');
-    const t = this.agora();
-    await this.db.transacao(async (tx) => {
-      await tx.run('UPDATE usuario_tokens SET usado_em = ? WHERE usuario_id = ? AND tipo = ? AND usado_em IS NULL', [datetime(t), usuarioId, tipo]);
-      await tx.run('INSERT INTO usuario_tokens (usuario_id, tipo, token_hash, expira_em) VALUES (?, ?, ?, ?)', [usuarioId, tipo, hashToken(token), datetime(t + validadeMs)]);
-    });
-    return token;
+    // pedidos seguidos do mesmo usuário disputam as mesmas linhas: se o banco abortar um por deadlock, tenta de novo
+    for (let tentativa = 1; ; tentativa++) {
+      const t = this.agora();
+      try {
+        await this.db.transacao(async (tx) => {
+          await tx.run('UPDATE usuario_tokens SET usado_em = ? WHERE usuario_id = ? AND tipo = ? AND usado_em IS NULL', [datetime(t), usuarioId, tipo]);
+          await tx.run('INSERT INTO usuario_tokens (usuario_id, tipo, token_hash, expira_em) VALUES (?, ?, ?, ?)', [usuarioId, tipo, hashToken(token), datetime(t + validadeMs)]);
+        });
+        return token;
+      } catch (e) {
+        const codigo = (e as { code?: string }).code;
+        if (tentativa >= 4 || (codigo !== 'ER_LOCK_DEADLOCK' && codigo !== 'ER_LOCK_WAIT_TIMEOUT')) throw e;
+        await new Promise((r) => setTimeout(r, 25 * tentativa));
+      }
+    }
   }
 
   /** Marca o token como usado se ele existe, é do tipo certo, não foi usado e não venceu. */

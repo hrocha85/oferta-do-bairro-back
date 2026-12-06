@@ -269,6 +269,13 @@ describe.skipIf(!temMysql)('login com e-mail e senha (MySQL)', () => {
     expect(g.json().usuario.temSenha).toBe(true); // confirmada: a senha continua
   });
 
+  it('pedidos de token ao mesmo tempo para o mesmo usuário não falham (deadlock é repetido)', async () => {
+    const c = await cadastrar('paralelo@exemplo.com', 'senha-forte-10', 'Paralelo');
+    const contas = new ContasMysql(db, [], () => agora);
+    const tokens = await Promise.all(Array.from({ length: 10 }, () => contas.emitirToken(c.usuario.id, 'redefinir_senha', 60_000)));
+    expect(new Set(tokens).size).toBe(10);
+  });
+
   it('conta bloqueada pelo painel não entra com e-mail e senha (403)', async () => {
     await cadastrar('bloq@exemplo.com', 'senha-forte-9', 'Bloq');
     await db.run("UPDATE usuarios SET bloqueado = 1 WHERE email = 'bloq@exemplo.com'");
