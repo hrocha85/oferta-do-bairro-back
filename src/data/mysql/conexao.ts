@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import mysql, { type Pool, type PoolConnection, type ResultSetHeader } from 'mysql2/promise';
 
 /**
@@ -23,9 +24,38 @@ export class TravaOcupada extends Error {
 
 export const ehUrlMysql = (url: string | undefined): url is string => /^mysql(2)?:\/\//i.test(url ?? '');
 
+
+/** CA gerada pelo próprio MySQL (fica no datadir, legível). */
+const CA_MYSQL_LOCAL_PADRAO = '/var/lib/mysql/ca.pem';
+
+/**
+ * TLS para o MySQL local.
+ *
+ * Desde o MySQL 8.4 o usuário `caching_sha2_password` exige, numa conexão TCP sem TLS e sem a senha em cache,
+ * a chave pública RSA do servidor; o mysql2 recusa buscá-la (PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED) para evitar MITM.
+ * Com TLS a senha vai dentro do túnel e a chave não é necessária.
+ *
+ * - `MYSQL_SSL_CA=/caminho/ca.pem`: usa essa CA (erro se não der para ler).
+ * - `MYSQL_SSL_CA=off`: desliga.
+ * - sem a variável: se o host da URL é local (localhost/127.0.0.1/::1) e `/var/lib/mysql/ca.pem` existe e é legível,
+ *   usa essa CA; senão, mantém o comportamento anterior (sem TLS).
+ * A cadeia do certificado é verificada contra a CA (`rejectUnauthorized` padrão do mysql2 = true).
+ */
+export function sslMysql(url: string, env: NodeJS.ProcessEnv = process.env): { ca: Buffer } | undefined {
+  const cfg = (env.MYSQL_SSL_CA ?? '').trim();
+  if (/^(off|0|false|nao|não)$/i.test(cfg)) return undefined;
+  if (cfg) return { ca: readFileSync(cfg) };
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch { return undefined; }
+  if (!['localhost', '127.0.0.1', '::1'].includes(host)) return undefined;
+  try { return { ca: readFileSync(CA_MYSQL_LOCAL_PADRAO) }; } catch { return undefined; }
+}
+
 export function opcoesPool(url: string) {
+  const ssl = sslMysql(url);
   return {
     uri: url,
+    ...(ssl ? { ssl } : {}),
     // Hospedagem compartilhada limita conexões por usuário: poucas conexões, e ociosas fecham logo.
     connectionLimit: 4,
     maxIdle: 2,
